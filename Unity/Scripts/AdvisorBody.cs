@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// The Advisor's human body. It walks around furniture, looks at you, points at things,
-// and moves its mouth when it talks. The Advisor script tells it what to do.
+// A human body for an agent. It walks around furniture, looks at you, points at things,
+// and moves its mouth when it talks. The Advisor and Crew scripts tell it what to do.
 // Character and moves: Microsoft Rocketbox (MIT license).
 public class AdvisorBody : MonoBehaviour
 {
@@ -15,10 +15,17 @@ public class AdvisorBody : MonoBehaviour
     public bool talking;
     public float mouthOpen, mouthWide, mouthRound; // CHANGED: real mouth shapes, 0 to 1
     public Vector3? pointAt;
+    // CHANGED: also used by the Scout and the Skeptic now
+    public Vector3? lookAt;          // looks here instead of at you
+    public bool rightHandOnly;
+    public float walkSpeed = 0.9f, clipSpeed = 1.22f;
+    public Transform RightHand { get { return handR; } }
+    public Vector3 Goal { get { return path.Count > 0 ? path[path.Count - 1] : Flat(transform.position); } }
+    static readonly List<AdvisorBody> everyone = new List<AdvisorBody>(); // so they don't stand inside each other
+    string who;
+    Color nameColor;
 
-    const string Folder = "Advisor/";
     const float Cell = 0.15f, Reach = 4f;  // the walking map: small squares, 4 metres each way
-    const float WalkSpeed = 0.9f, ClipSpeed = 1.22f;
 
     Animation moves;
     Transform model, head, neck;
@@ -35,9 +42,12 @@ public class AdvisorBody : MonoBehaviour
 
     // ---------------- building her ----------------
 
-    public bool Build(ClutterScout scout)
+    // parts: the clothes and skin pieces, in the same order as in the character file.
+    public bool Build(ClutterScout scout, string name, Color color, params string[] parts)
     {
-        var prefab = Resources.Load<GameObject>(Folder + "Advisor");
+        who = name;
+        nameColor = color;
+        var prefab = Resources.Load<GameObject>(who + "/" + who);
         if (prefab == null) return false;
 
         // An extra parent, so the animations can't undo the size and direction fixes.
@@ -50,16 +60,16 @@ public class AdvisorBody : MonoBehaviour
         moves.playAutomatically = false;
         moves.cullingType = AnimationCullingType.AlwaysAnimate;
 
-        foreach (AnimationClip clip in Resources.LoadAll<AnimationClip>(Folder + "Advisor"))
+        foreach (AnimationClip clip in Resources.LoadAll<AnimationClip>(who + "/" + who))
         {
-            string name = clip.name.Substring(clip.name.LastIndexOf('|') + 1);
-            if (!clip.legacy || name.StartsWith("__") || moves.GetClip(name) != null) continue;
-            moves.AddClip(clip, name);
-            moves[name].wrapMode = name == "Yes" || name == "No" ? WrapMode.Once : WrapMode.Loop;
+            string move = clip.name.Substring(clip.name.LastIndexOf('|') + 1);
+            if (!clip.legacy || move.StartsWith("__") || moves.GetClip(move) != null) continue;
+            moves.AddClip(clip, move);
+            moves[move].wrapMode = move == "Yes" || move == "No" ? WrapMode.Once : WrapMode.Loop;
         }
         if (skin == null || moves["Idle"] == null || moves["Walk"] == null)
         {
-            Debug.LogWarning("The Advisor's body or moves are missing. Using the ball instead.");
+            Debug.LogWarning("The " + who + "'s body or moves are missing.");
             Destroy(model.gameObject);
             return false;
         }
@@ -73,13 +83,17 @@ public class AdvisorBody : MonoBehaviour
         smileL = Shape("SmileL"); smileR = Shape("SmileR");
 
         FixSizeAndDirection();
-        Dress();
+        Dress(parts);
         scout.HideInPictures(skin); // she must never show up in the agents' photos
-        MakeMap();
+        foreach (AdvisorBody other in everyone) if (other.open != null) { open = other.open; size = other.size; } // same room, same map
+        if (open == null) MakeMap();
+        everyone.Add(this);
         Play("Idle");
         Ready = true;
         return true;
     }
+
+    void OnDestroy() { everyone.Remove(this); }
 
     Transform Bone(string name)
     {
@@ -110,13 +124,14 @@ public class AdvisorBody : MonoBehaviour
         }
     }
 
-    void Dress()
+    void Dress(string[] parts)
     {
-        var body = Cloth("Advisor_body_color", "Advisor_body_normal", false);
-        var face = Cloth("Advisor_head_color", "Advisor_head_normal", false);
-        var hair = Cloth("Advisor_hair", null, true);
         var mats = new Material[skin.sharedMaterials.Length];
-        for (int i = 0; i < mats.Length; i++) mats[i] = i == 0 ? body : i == 1 ? face : hair;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            string part = who + "/" + who + "_" + parts[Mathf.Min(i, parts.Length - 1)];
+            mats[i] = part.EndsWith("_hair") ? Cloth(part, null, true) : Cloth(part + "_color", part + "_normal", false);
+        }
         skin.sharedMaterials = mats;
         skin.updateWhenOffscreen = true;
     }
@@ -124,11 +139,11 @@ public class AdvisorBody : MonoBehaviour
     static Material Cloth(string color, string bumps, bool seeThrough)
     {
         var m = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        m.SetTexture("_BaseMap", Resources.Load<Texture2D>(Folder + color));
+        m.SetTexture("_BaseMap", Resources.Load<Texture2D>(color));
         m.SetFloat("_Smoothness", 0.15f);
         if (bumps != null)
         {
-            m.SetTexture("_BumpMap", Resources.Load<Texture2D>(Folder + bumps));
+            m.SetTexture("_BumpMap", Resources.Load<Texture2D>(bumps));
             m.EnableKeyword("_NORMALMAP");
         }
         if (seeThrough) // strands of hair and eyelashes
@@ -210,6 +225,7 @@ public class AdvisorBody : MonoBehaviour
                 Vector3 toP = p - you; toP.y = 0f;
                 float far = toP.magnitude;
                 float score = far < 0.9f ? (0.9f - far) * 12f : 0f;
+                score += Crowd(p) * 14f; // CHANGED: leaves room for the others
                 if (thing.HasValue)
                 {
                     Vector3 t = thing.Value; t.y = 0f;
@@ -229,6 +245,63 @@ public class AdvisorBody : MonoBehaviour
                 if (score < bestScore) { bestScore = score; best = p; }
             }
         return bestScore < float.PositiveInfinity;
+    }
+
+    // CHANGED: new. How much someone standing here would bump into the others. 0 is free.
+    float Crowd(Vector3 p)
+    {
+        float most = 0f;
+        foreach (AdvisorBody other in everyone)
+            if (other != this) most = Mathf.Max(most, 0.7f - Vector3.Distance(p, other.Goal));
+        return Mathf.Max(0f, most);
+    }
+
+    // CHANGED: new. The closest free place to a spot.
+    public Vector3 FreeNear(Vector3 spot, Vector3 you)
+    {
+        spot.y = you.y = 0f;
+        Vector3 best = Flat(transform.position);
+        float bestScore = float.PositiveInfinity;
+        for (int x = 0; x < size; x++)
+            for (int z = 0; z < size; z++)
+            {
+                if (!open[x, z]) continue;
+                Vector3 p = Spot(x, z);
+                float score = Vector3.Distance(p, spot) + Crowd(p) * 6f + Mathf.Max(0f, 0.7f - Vector3.Distance(p, you)) * 6f;
+                if (score < bestScore) { bestScore = score; best = p; }
+            }
+        return best;
+    }
+
+    // CHANGED: new. Somewhere to wait that doesn't hide anything you need to see.
+    public Vector3 QuietPlace(Vector3 you, List<Vector3> things)
+    {
+        you.y = 0f;
+        Vector3 best = Flat(transform.position);
+        float bestScore = float.PositiveInfinity;
+        for (int x = 0; x < size; x++)
+            for (int z = 0; z < size; z++)
+            {
+                if (!open[x, z]) continue;
+                Vector3 p = Spot(x, z);
+                float score = Crowd(p) * 14f + Mathf.Max(0f, 1.3f - Vector3.Distance(p, you)) * 8f + InTheWay(p, you, things)
+                            + Vector3.Distance(p, Flat(transform.position)) * 0.15f;
+                if (score < bestScore) { bestScore = score; best = p; }
+            }
+        return best;
+    }
+
+    public static float InTheWay(Vector3 p, Vector3 you, List<Vector3> things)
+    {
+        float sum = 0f;
+        foreach (Vector3 thing in things)
+        {
+            Vector3 toThing = Flat(thing - you), toP = Flat(p - you);
+            if (toP.magnitude > toThing.magnitude + 0.2f) continue; // behind it
+            float angle = Vector3.Angle(toP, toThing);
+            if (angle < 20f) sum += (20f - angle) * 0.1f;
+        }
+        return sum;
     }
 
     // CHANGED: new. Keeps her from pacing back and forth over tiny differences.
@@ -273,7 +346,7 @@ public class AdvisorBody : MonoBehaviour
                     if (!open[nx, nz] || done[nx, nz]) continue;
                     if (dx != 0 && dz != 0 && (!open[cx, nz] || !open[nx, cz])) continue; // don't cut corners
                     float c = cost[cx, cz] + (dx != 0 && dz != 0 ? 1.414f : 1f);
-                    if (NearYou(Spot(nx, nz))) c += 8f; // goes around you, not through you
+                    if (InSomeone(Spot(nx, nz))) c += 8f; // goes around people, not through them
                     if (c >= cost[nx, nz]) continue;
                     cost[nx, nz] = c;
                     from[nx, nz] = here;
@@ -297,7 +370,13 @@ public class AdvisorBody : MonoBehaviour
         }
     }
 
-    static bool NearYou(Vector3 p) { return Vector3.Distance(p, Flat(Camera.main.transform.position)) < 0.5f; }
+    bool InSomeone(Vector3 p)
+    {
+        if (Vector3.Distance(p, Flat(Camera.main.transform.position)) < 0.5f) return true;
+        foreach (AdvisorBody other in everyone)
+            if (other != this && !other.Walking && Vector3.Distance(p, Flat(other.transform.position)) < 0.4f) return true;
+        return false;
+    }
 
     bool Clear(Vector3 a, Vector3 b)
     {
@@ -305,7 +384,7 @@ public class AdvisorBody : MonoBehaviour
         for (int i = 1; i <= n; i++)
         {
             Vector3 p = Vector3.Lerp(a, b, i / (float)n);
-            if (!open[Index(p.x), Index(p.z)] || NearYou(p)) return false;
+            if (!open[Index(p.x), Index(p.z)] || InSomeone(p)) return false;
         }
         return true;
     }
@@ -340,17 +419,18 @@ public class AdvisorBody : MonoBehaviour
         {
             Vector3 to = path[0] - Flat(transform.position);
             face = to;
-            float step = WalkSpeed * Time.deltaTime;
+            float step = walkSpeed * Time.deltaTime;
             // Turns toward the next point first, then walks.
             float ahead = Mathf.Clamp01(1.3f - Vector3.Angle(transform.forward, to) / 60f);
             if (to.magnitude <= step + 0.02f) { transform.position = path[0]; path.RemoveAt(0); }
             else transform.position += to.normalized * step * ahead;
-            moves["Walk"].speed = WalkSpeed / ClipSpeed;
+            moves["Walk"].speed = walkSpeed / clipSpeed;
             Play("Walk");
         }
         else
         {
-            if (pointAt.HasValue)
+            if (lookAt.HasValue) face = Flat(lookAt.Value) - Flat(transform.position);
+            else if (pointAt.HasValue)
             {
                 // Turns her body partway toward the thing, so the point looks natural.
                 Vector3 thing = Flat(pointAt.Value) - Flat(transform.position);
@@ -377,7 +457,7 @@ public class AdvisorBody : MonoBehaviour
         float dt = Time.deltaTime;
 
         // Head follows your eyes, unless you're behind her.
-        Vector3 toYou = Camera.main.transform.position - head.position;
+        Vector3 toYou = (lookAt ?? Camera.main.transform.position) - head.position;
         bool canLook = Vector3.Angle(transform.forward, Flat(toYou)) < 75f;
         headTurn = Mathf.MoveTowards(headTurn, canLook ? 0.75f : 0f, dt * 2f);
         Quaternion look = Quaternion.FromToRotation(transform.forward, toYou.normalized);
@@ -386,7 +466,7 @@ public class AdvisorBody : MonoBehaviour
 
         // Points with the closer arm.
         bool point = pointAt.HasValue && !Walking;
-        bool left = point && Vector3.Dot(transform.right, pointAt.Value - transform.position) < 0f;
+        bool left = point && !rightHandOnly && Vector3.Dot(transform.right, pointAt.Value - transform.position) < 0f;
         armLeft = Mathf.MoveTowards(armLeft, point && left ? 1f : 0f, dt * 2.5f);
         armRight = Mathf.MoveTowards(armRight, point && !left ? 1f : 0f, dt * 2.5f);
         if (pointAt.HasValue) lastPoint = pointAt.Value;
@@ -415,6 +495,18 @@ public class AdvisorBody : MonoBehaviour
         Vector3 to = (lastPoint - upper.position).normalized;
         upper.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(fore.position - upper.position, to), amount) * upper.rotation;
         fore.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(hand.position - fore.position, to), amount * 0.9f) * fore.rotation;
+    }
+
+    // CHANGED: new. A name above each head, so everyone knows who does what.
+    void OnGUI()
+    {
+        if (!Ready) return;
+        Vector3 p = Camera.main.WorldToScreenPoint(head.position + Vector3.up * 0.32f);
+        if (p.z < 0.3f) return;
+        var style = new GUIStyle(GUI.skin.label) { fontSize = 18, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+        GUI.color = nameColor;
+        GUI.Label(new Rect(p.x - 80f, Screen.height - p.y - 14f, 160f, 28f), who, style);
+        GUI.color = Color.white;
     }
 
     static float Smooth(float t) { return t * t * (3f - 2f * t); }

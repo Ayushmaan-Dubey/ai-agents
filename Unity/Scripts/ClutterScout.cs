@@ -40,6 +40,8 @@ public class ClutterScout : MonoBehaviour
     // CHANGED: the talking Advisor
     [Header("Advisor")]
     public bool useAdvisor = true;
+    public bool useBodies = true; // CHANGED: people for the Scout and the Skeptic
+    Crew crew;
 
     [Header("Findings")]
     [Range(0f, 1f)] public float minConfidence = 0.5f;
@@ -91,6 +93,7 @@ public class ClutterScout : MonoBehaviour
     // CHANGED: numbers for the score line
     int scoutFound, thrownOut, notChecked;
     readonly List<string> thrownOutList = new List<string>();
+    bool anyAsked; // CHANGED: the thrown-out list goes away once the questions start, to keep the view clear
     readonly List<GameObject> markers = new List<GameObject>(); // every marker still in the scene
     readonly List<Renderer> hidden = new List<Renderer>();
     int asking; // questions waiting for an answer right now
@@ -166,7 +169,14 @@ public class ClutterScout : MonoBehaviour
     public int ThrownOut { get { return thrownOut; } }
     public string FirstMistake { get; private set; } // CHANGED: short version, for saying out loud
     public Finding Asked { get { return asked; } }
-    public Finding SpokenFor { get; set; }        // CHANGED: the one the Advisor is asking about out loud
+    // CHANGED: the one the Advisor is asking about out loud, and since when
+    public Finding SpokenFor
+    {
+        get { return spokenFor; }
+        set { if (value != null) anyAsked = true; if (value != spokenFor) { spokenFor = value; spokenSince = Time.time; } }
+    }
+    Finding spokenFor;
+    float spokenSince;
     public Transform AdvisorHead { get; set; }    // CHANGED: so the info box can stay off her face
     bool boxOnLeft;
     public event Action<Finding, bool> OnAnswer; // the finding, and true for yes
@@ -188,6 +198,11 @@ public class ClutterScout : MonoBehaviour
 
     void Start()
     {
+        if (useBodies)
+        {
+            crew = new GameObject("Crew").AddComponent<Crew>();
+            crew.scout = this;
+        }
         if (!useAdvisor) return;
         var advisor = new GameObject("Advisor").AddComponent<Advisor>();
         advisor.scout = this;
@@ -213,7 +228,8 @@ public class ClutterScout : MonoBehaviour
                || (keys != null && keys.backspaceKey.wasPressedThisFrame);
 
         // Head answers only count while a question is open, so looking around is safe.
-        if (HeadCanAnswer())
+        // CHANGED: a new question waits a second, so a shake meant for the last one can't count for it.
+        if (HeadCanAnswer() && Time.time - spokenSince > 1f)
         {
             nods.nodDegrees = nodDegrees;
             nods.shakeDegrees = shakeDegrees;
@@ -245,6 +261,8 @@ public class ClutterScout : MonoBehaviour
     {
         if (asked != null && !findings.Contains(asked)) asked = null;
 
+        if (asked != null && asked.approved && Time.time > quietUntil) asked = null; // CHANGED: done with this one
+
         Finding now = FindLookedAt();
         if (now != gazing) { gazing = now; gazeSince = Time.time; }
 
@@ -256,8 +274,11 @@ public class ClutterScout : MonoBehaviour
             if (off < 20f) awaySince = Time.time;
             bool lookedAway = Time.time - awaySince > 0.7f;
             // CHANGED: never switches markers once a nod or shake has begun, and waits longer before switching
-            bool settledElsewhere = gazing != null && gazing != asked
-                                 && Time.time - gazeSince > holdStillSeconds * 2f && nods.Progress == 0;
+            // CHANGED: markers close together no longer steal the question. You have to look clearly at another one.
+            float offOther = gazing == null ? 180f
+                : Vector3.Angle(cam.transform.forward, gazing.marker.transform.position - cam.transform.position);
+            bool settledElsewhere = gazing != null && gazing != asked && offOther < off - 4f
+                                 && Time.time - gazeSince > 1.2f && nods.Progress == 0;
             if (!lookedAway && !settledElsewhere) return;
             asked = null;
         }
@@ -299,11 +320,12 @@ public class ClutterScout : MonoBehaviour
         FirstMistake = "";
         failed = rejected = scoutFound = thrownOut = notChecked = 0;
         thrownOutList.Clear();
+        anyAsked = false;
         while (findings.Count > 0) Remove(findings[0]);
         status = "Scout is taking pictures...";
         yield return null; // lets old markers disappear before the pictures
 
-        List<Shot> shots = TakePictures();
+        List<Shot> shots = PlanPictures();
         if (shots.Count == 0)
         {
             status = "No good picture spots found. Is My Room loaded?";
@@ -312,8 +334,17 @@ public class ClutterScout : MonoBehaviour
             yield break;
         }
 
+        // CHANGED: the Scout walks to each spot, and each picture is sent as soon as it's taken
         waiting = shots.Count;
-        foreach (Shot shot in shots) StartCoroutine(ScoutOne(shot, key));
+        foreach (Shot shot in shots)
+        {
+            status = "Scout is looking... " + (shots.Count - waiting) + " of " + shots.Count + " pictures done";
+            if (crew != null) yield return crew.GoTakePicture(shot);
+            shot.photo = Snap(shot.pos, shot.rot, Fov, W, H);
+            if (crew != null) crew.Flash(shot);
+            StartCoroutine(ScoutOne(shot, key));
+        }
+        if (crew != null) crew.ScoutDone();
         while (waiting > 0)
         {
             status = "Scout is looking... " + (shots.Count - waiting) + " of " + shots.Count + " pictures done";
@@ -424,7 +455,10 @@ public class ClutterScout : MonoBehaviour
     {
         findings.Remove(f);
         Paint(f.marker, Color.red);
-        yield return new WaitForSeconds(1.5f);
+        // CHANGED: waits for the Skeptic to walk over and point at it
+        if (crew != null) yield return crew.SkepticRejects(f);
+        else yield return new WaitForSeconds(1.5f);
+        if (f.marker == null) yield break;
         Vector3 full = f.marker.transform.localScale;
         for (float t = 0f; t < 0.5f; t += Time.deltaTime)
         {
@@ -514,7 +548,7 @@ public class ClutterScout : MonoBehaviour
         return open;
     }
 
-    List<Shot> TakePictures()
+    List<Shot> PlanPictures()
     {
         List<Vector3> open = OpenPlaces();
 
@@ -564,7 +598,12 @@ public class ClutterScout : MonoBehaviour
         var shots = new List<Shot>();
         for (int i = 0; i < views.Count && i < maxPictures; i++) shots.Add(views[i].Value);
 
-        foreach (Shot shot in shots) shot.photo = Snap(shot.pos, shot.rot, Fov, W, H);
+        // CHANGED: pictures from the same spot go together, so the Scout doesn't walk back and forth
+        shots.Sort((a, b) =>
+        {
+            int first = spots.IndexOf(a.pos), second = spots.IndexOf(b.pos);
+            return first != second ? first.CompareTo(second) : a.rot.eulerAngles.y.CompareTo(b.rot.eulerAngles.y);
+        });
         return shots;
     }
 
@@ -572,7 +611,8 @@ public class ClutterScout : MonoBehaviour
     Texture2D Snap(Vector3 pos, Quaternion rot, float fov, int w, int h)
     {
         foreach (GameObject m in markers) if (m != null) m.SetActive(false);
-        foreach (Renderer h2 in hidden) if (h2 != null) h2.enabled = false;
+        var turnedOff = new List<Renderer>(); // CHANGED: only turns back on what was on before
+        foreach (Renderer h2 in hidden) if (h2 != null && h2.enabled) { h2.enabled = false; turnedOff.Add(h2); }
 
         var holder = new GameObject("Hidden camera");
         var cam = holder.AddComponent<Camera>();
@@ -598,8 +638,17 @@ public class ClutterScout : MonoBehaviour
         Destroy(rt);
         Destroy(holder);
         foreach (GameObject m in markers) if (m != null) m.SetActive(true);
-        foreach (Renderer h2 in hidden) if (h2 != null) h2.enabled = true;
+        foreach (Renderer h2 in turnedOff) h2.enabled = true;
         return photo;
+    }
+
+    // CHANGED: new. Where the edges of a picture land in the room, for showing what the Scout sees.
+    public static Vector3 EdgeOf(Shot shot, float across, float down)
+    {
+        if (Hit(shot, across * W, down * H, out RaycastHit hit)) return hit.point - (hit.point - shot.pos).normalized * 0.03f;
+        float f = H * 0.5f / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
+        var dir = shot.rot * new Vector3((across - 0.5f) * W / f, (0.5f - down) * H / f, 1f);
+        return shot.pos + dir.normalized * 2.5f;
     }
 
     // Draws a line from a pixel in the picture into the solid room.
@@ -760,7 +809,8 @@ public class ClutterScout : MonoBehaviour
                 if (Vector3.Distance(a.spot, b.spot) > 0.5f) continue;
                 bool samePicture = false;
                 foreach (var shot in b.seenIn) if (a.seenIn.Contains(shot)) samePicture = true;
-                if (samePicture) continue; // really are two of them
+                // CHANGED: touching things with the same name get one question, even from the same picture
+                if (samePicture && Vector3.Distance(a.spot, b.spot) > 0.3f) continue;
                 a.seenFrom += b.seenFrom;
                 foreach (var shot in b.seenIn) a.seenIn.Add(shot);
                 Remove(b);
@@ -803,6 +853,7 @@ public class ClutterScout : MonoBehaviour
         foreach (Finding f in findings)
         {
             float angle = Vector3.Angle(cam.transform.forward, f.marker.transform.position - cam.transform.position);
+            if (f.approved) angle += 12f; // CHANGED: things you already said yes to don't get in the way
             if (angle < bestAngle) { bestAngle = angle; best = f; }
         }
         return best;
@@ -826,7 +877,7 @@ public class ClutterScout : MonoBehaviour
         // CHANGED: long reasons now wrap instead of getting cut off
         var wrap = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true };
         float y = 40f;
-        for (int i = 0; i < thrownOutList.Count && i < 6; i++)
+        for (int i = 0; i < thrownOutList.Count && i < 6 && (busy || !anyAsked); i++)
         {
             var reason = new GUIContent("X  " + thrownOutList[i]);
             float tall = wrap.CalcHeight(reason, Screen.width * 0.55f);

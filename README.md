@@ -4,9 +4,11 @@ Two AI agents look through a real 3D-scanned room and mark what's messy. A
 talking Advisor walks you through what they found, out loud.
 You confirm each find by **nodding yes** or **shaking your head no**.
 
-1. **Scout** takes up to 8 pictures around the room and asks Claude what's out of place.
+1. **Scout** (yellow vest) walks around, takes up to 8 pictures with a phone, and asks
+   Claude what's out of place. Yellow lines show what each picture covers.
 2. **Plain code** draws a line from each find into the 3D room. No real spot, no marker.
-3. **Skeptic** takes new close-ups from other angles and throws out mistakes.
+3. **Skeptic** (white coat) checks new close-ups from other angles and throws out
+   mistakes. She walks over, points at each one and shakes her head before it disappears.
 4. **Advisor** is a life-size person who walks around the furniture, stands by each
    find, points at it and asks you about it. Her lips match her words, and her voice
    comes from her mouth. She uses the Mac's free built-in voice, with no AI and no cost.
@@ -64,9 +66,14 @@ mostly in one direction, and it only listens while a question is on screen.
 If it misses you, select **Clutter Scout** and lower **Nod Degrees** or
 **Shake Degrees**. If it answers by accident, raise them.
 
-## How the Advisor's body works
-- **Character:** a free Microsoft Rocketbox avatar with real recorded moves (stand,
-  talk, nod, shake, walk). Blender joined them into one file, `Advisor.fbx`.
+## How the bodies work
+`AdvisorBody.cs` is one body script for all three people. `Advisor.cs` runs the Advisor.
+`Crew.cs` runs the Scout and the Skeptic. The Scout's pictures are real: each one is
+taken when he gets to its spot. The Skeptic's walking is for show, because the AI checks
+several finds at once and she visits as many as she can.
+
+- **Characters:** Microsoft Rocketbox avatars with real recorded moves (stand,
+  talk, nod, shake, walk). Blender joined each one into one file, like `Advisor.fbx`.
 - **Walking:** at the start, the code checks the floor in 15 cm squares and marks
   where a person fits. She takes the shortest free path, around you and the furniture.
 - **Where she stands:** near the find, not in front of it, and not too close to you.
@@ -75,7 +82,9 @@ If it misses you, select **Clutter Scout** and lower **Nod Degrees** or
   and picks how open, wide and round her mouth should be.
 - **AirPods delay:** AirPods play sound a little late, so her lips wait 0.2 seconds.
   Press **L** to check, then **[** or **]** to adjust. It remembers your setting.
-- If the character is missing, a floating purple ball talks instead.
+- **Sharing the floor:** they keep about 70 cm apart, and step aside when they block
+  something you're deciding on.
+- If the Advisor's character is missing, a floating purple ball talks instead.
 
 ## Use it for something else
 For a new challenge, change what the agents look for. In `ClutterScout.cs`:
@@ -94,6 +103,7 @@ The rest stays the same.
 | The question jumped to another marker mid-nod | Lock the question until the nod or shake is over. |
 | Her mouth only followed loudness, so it looked fake | Pick the lip shape from the sound itself, and wait for the AirPods delay. |
 | She talked about one thing while the screen asked about another | The screen only asks about what she's saying. |
+| A head shake for one question counted for the next one | A new question ignores your head for 1 second, and close markers can't steal it. |
 | One long nod answered twice | Ignore the head for 1.2 seconds after an answer. |
 
 ## Check before every demo
@@ -121,6 +131,6 @@ Answers change a little between runs. We haven't measured accuracy yet.
 - Pictures of the scanned room are sent to Claude. Hide private things first.
 
 ## Credits
-The Advisor's body and moves are from
+The bodies and moves are from
 [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT license.
-The license is in `Unity/Resources/Advisor/LICENSE.md`.
+The license is in `Unity/Resources/LICENSE.md`.

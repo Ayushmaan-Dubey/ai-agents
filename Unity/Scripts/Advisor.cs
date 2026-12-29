@@ -68,7 +68,7 @@ public class Advisor : MonoBehaviour
 
         // CHANGED: build the human body
         body = new GameObject("Advisor human").AddComponent<AdvisorBody>();
-        if (body.Build(scout))
+        if (body.Build(scout, "Advisor", new Color(0.8f, 0.6f, 1f), "body", "head", "hair"))
         {
             orb.gameObject.SetActive(false);
             scout.AdvisorHead = body.HeadSpot;
@@ -166,9 +166,7 @@ public class Advisor : MonoBehaviour
             else line += "The Skeptic agreed with everything.";
             if (left.Count > 0)
             {
-                target = Nearest(left);
-                reminders = 0;
-                line += " Let's go through them. " + Capital(Where(target));
+                line += " Let's go through them."; // CHANGED: shorter, the first question comes right after
             }
             else finished = true;
             Say(line);

@@ -1,7 +1,8 @@
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 
-// Makes sure Unity imports the Advisor's body the right way. Runs by itself.
+// Makes sure Unity imports the agents' bodies the right way. Runs by itself.
 static class AdvisorImport
 {
     [InitializeOnLoadMethod]
@@ -10,9 +11,13 @@ static class AdvisorImport
     static void Fix()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-        const string folder = "Assets/Resources/Advisor/";
+        foreach (string who in new[] { "Advisor", "Scout", "Skeptic" }) FixOne(who, "Assets/Resources/" + who + "/");
+    }
 
-        var model = AssetImporter.GetAtPath(folder + "Advisor.fbx") as ModelImporter;
+    static void FixOne(string who, string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        var model = AssetImporter.GetAtPath(folder + who + ".fbx") as ModelImporter;
         if (model != null && (model.animationType != ModelImporterAnimationType.Legacy
                               || model.materialImportMode != ModelImporterMaterialImportMode.None))
         {
@@ -21,20 +26,25 @@ static class AdvisorImport
             model.importAnimation = true;
             model.importBlendShapes = true;
             model.SaveAndReimport();
-            Debug.Log("The Advisor's body is ready.");
+            Debug.Log("The " + who + "'s body is ready.");
         }
-        foreach (string name in new[] { "Advisor_body_normal.jpg", "Advisor_head_normal.jpg" })
+        foreach (string file in Directory.GetFiles(folder))
         {
-            var bumps = AssetImporter.GetAtPath(folder + name) as TextureImporter;
-            if (bumps == null || bumps.textureType == TextureImporterType.NormalMap) continue;
-            bumps.textureType = TextureImporterType.NormalMap;
-            bumps.SaveAndReimport();
-        }
-        var hair = AssetImporter.GetAtPath(folder + "Advisor_hair.png") as TextureImporter;
-        if (hair != null && !hair.alphaIsTransparency)
-        {
-            hair.alphaIsTransparency = true;
-            hair.SaveAndReimport();
+            string path = folder + Path.GetFileName(file);
+            if (path.EndsWith("_normal.jpg"))
+            {
+                var bumps = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (bumps == null || bumps.textureType == TextureImporterType.NormalMap) continue;
+                bumps.textureType = TextureImporterType.NormalMap;
+                bumps.SaveAndReimport();
+            }
+            else if (path.EndsWith("_hair.png"))
+            {
+                var hair = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (hair == null || hair.alphaIsTransparency) continue;
+                hair.alphaIsTransparency = true;
+                hair.SaveAndReimport();
+            }
         }
     }
 }
