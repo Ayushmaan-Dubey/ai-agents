@@ -24,6 +24,9 @@ public class AdvisorBody : MonoBehaviour
     static readonly List<AdvisorBody> everyone = new List<AdvisorBody>(); // so they don't stand inside each other
     string who;
     Color nameColor;
+    string thought = "";
+    float thoughtUntil;
+    public void Think(string words) { thought = words; thoughtUntil = Time.time + 7f; } // CHANGED: what the AI is thinking
 
     const float Cell = 0.15f, Reach = 4f;  // the walking map: small squares, 4 metres each way
 
@@ -509,6 +512,17 @@ public class AdvisorBody : MonoBehaviour
         GUI.color = nameColor;
         GUI.Label(new Rect(p.x - 80f, Screen.height - p.y - 14f, 160f, 28f), who, style);
         GUI.color = Color.white;
+        if (Time.time < thoughtUntil)
+        {
+            var words = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            float tall = words.CalcHeight(new GUIContent(thought), 230f) + 10f;
+            float left = Mathf.Clamp(p.x - 125f, 5f, Screen.width - 255f);
+            float top = Mathf.Clamp(Screen.height - p.y - 16f - tall, 40f, Screen.height - tall);
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.DrawTexture(new Rect(left, top, 250f, tall), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(left + 10f, top, 230f, tall), thought, words);
+        }
     }
 
     static float Smooth(float t) { return t * t * (3f - 2f * t); }

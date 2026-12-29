@@ -21,7 +21,7 @@ using UnityEngine.Networking;
 // Nothing counts until a person says yes.
 // The API key is read from a private file on this Mac. It is never stored in the project.
 // Use this in the Unity Editor only. Don't ship a build that holds a key.
-public class ClutterScout : MonoBehaviour
+public partial class ClutterScout : MonoBehaviour
 {
     [Header("Claude")]
     public string model = "claude-sonnet-5-6";
@@ -61,6 +61,7 @@ public class ClutterScout : MonoBehaviour
         public GameObject marker;
         public bool approved;
         public int seenFrom = 1;
+        public int number; // CHANGED: how the Scout refers to it
         // CHANGED: what the Skeptic needs
         public Vector3 scoutEye;        // where the Scout stood
         public float size;              // rough size in metres
@@ -328,8 +329,23 @@ public class ClutterScout : MonoBehaviour
         status = "Scout is taking pictures...";
         yield return null; // lets old markers disappear before the pictures
 
-        List<Shot> shots = PlanPictures();
-        if (shots.Count == 0)
+        // CHANGED: the Scout decides by itself where to go. If that fails, we use the older way below.
+        bool scouted = false;
+        double dollars = 0;
+        if (useTools)
+        {
+            ToolsRunning = true;
+            var brain = new AgentBrain { model = model, effort = agentEffort };
+            yield return ScoutAgent(key, brain);
+            if (crew != null) crew.ScoutDone();
+            ToolsRunning = false;
+            dollars += brain.Dollars;
+            scouted = brain.Finished || findings.Count > 0;
+            if (!scouted) Debug.LogWarning("The Scout agent didn't finish, so we're using the older way.");
+        }
+
+        List<Shot> shots = scouted ? new List<Shot>() : PlanPictures();
+        if (!scouted && shots.Count == 0)
         {
             status = "No good picture spots found. Is My Room loaded?";
             busy = false;
@@ -356,7 +372,7 @@ public class ClutterScout : MonoBehaviour
         foreach (Shot shot in shots) Destroy(shot.photo);
         scoutFound = findings.Count;
 
-        if (failed == shots.Count)
+        if (!scouted && failed == shots.Count)
         {
             status = "Every picture failed. Check the Console for the reason.";
             busy = false;
@@ -368,7 +384,17 @@ public class ClutterScout : MonoBehaviour
         if (useSkeptic && findings.Count > 0)
         {
             CurrentPhase = Phase.Checking;
-            var toCheck = new List<Finding>(findings);
+            // CHANGED: the Skeptic decides by itself what to check and from where
+            if (useTools)
+            {
+                ToolsRunning = true;
+                var brain = new AgentBrain { model = skepticModel, effort = agentEffort, maxTurns = 16 };
+                yield return SkepticAgent(key, brain, new List<Finding>(findings));
+                ToolsRunning = false;
+                dollars += brain.Dollars;
+            }
+            // Anything it didn't get to is checked the older way.
+            var toCheck = findings.FindAll(f => f.skepticNote.Length == 0);
             waiting = toCheck.Count;
             foreach (Finding f in toCheck) StartCoroutine(SkepticOne(f, key));
             while (waiting > 0)
@@ -379,6 +405,7 @@ public class ClutterScout : MonoBehaviour
             }
         }
 
+        if (useTools) Debug.Log("The agents cost about $" + dollars.ToString("0.00") + " this run.");
         MergeSameNames();
         status = "Scout found " + scoutFound;
         if (useSkeptic) status += "  >  Skeptic threw out " + thrownOut;
@@ -421,45 +448,52 @@ public class ClutterScout : MonoBehaviour
             catch (Exception e) { Debug.LogError("Couldn't read the Skeptic's answer: " + e.Message); }
         }
 
-        if (!findings.Contains(f)) { } // you already removed it yourself
-        else if (v == null)
+        if (v == null)
         {
             notChecked++;
             f.skepticNote = "Skeptic couldn't check this one";
         }
-        else if (v.real_object && v.is_clutter)
+        else Judge(f, v.real_object && v.is_clutter, v.same_thing_as_claimed, v.better_name, v.reason, v.reason, false);
+        foreach (Texture2D p in photos) Destroy(p);
+        waiting--;
+    }
+
+    // CHANGED: moved into its own function, so the tool-calling Skeptic can use it too.
+    void Judge(Finding f, bool keep, bool sameThing, string realName, string whatItIs, string reason, bool alreadyPointed)
+    {
+        if (!findings.Contains(f)) return; // you already removed it yourself
+        if (keep)
         {
             // A real mess with the wrong name keeps its spot and gets the right name.
-            // CHANGED: the description changes too, so the Advisor doesn't describe the old idea
-            if (!v.same_thing_as_claimed && !string.IsNullOrEmpty(v.better_name)) { f.name = v.better_name; f.why = v.reason; }
-            f.skepticNote = "Skeptic agrees: " + v.reason;
+            if (!sameThing && !string.IsNullOrEmpty(realName)) { f.name = realName; f.why = whatItIs; }
+            f.skepticNote = "Skeptic agrees: " + reason;
             if (!f.approved) Paint(f.marker, Blue);
         }
         else if (f.approved)
         {
             // You already said yes. A person always beats the AI.
-            f.skepticNote = "Skeptic disagrees: " + v.reason;
+            f.skepticNote = "Skeptic disagrees: " + reason;
         }
         else
         {
             thrownOut++;
-            if (FirstMistake.Length == 0 && !string.IsNullOrEmpty(v.better_name))
-                FirstMistake = "What looked like " + f.name.ToLower() + " is really " + v.better_name.ToLower() + ".";
-            thrownOutList.Add(f.name + ": " + v.reason);
-            Debug.Log("Skeptic threw out '" + f.name + "'. It sees: " + v.what_i_see + " Reason: " + v.reason);
-            StartCoroutine(ThrowOut(f));
+            f.skepticNote = "Skeptic threw it out: " + reason;
+            if (FirstMistake.Length == 0 && !string.IsNullOrEmpty(realName))
+                FirstMistake = "What looked like " + f.name.ToLower() + " is really " + realName.ToLower() + ".";
+            thrownOutList.Add(f.name + ": " + reason);
+            Debug.Log("Skeptic threw out '" + f.name + "'. It sees: " + whatItIs + " Reason: " + reason);
+            StartCoroutine(ThrowOut(f, alreadyPointed));
         }
-        foreach (Texture2D p in photos) Destroy(p);
-        waiting--;
     }
 
     // CHANGED: new. Turns red and shrinks away, so people can see the Skeptic working.
-    IEnumerator ThrowOut(Finding f)
+    IEnumerator ThrowOut(Finding f, bool alreadyPointed)
     {
         findings.Remove(f);
         Paint(f.marker, Color.red);
         // CHANGED: waits for the Skeptic to walk over and point at it
-        if (crew != null) yield return crew.SkepticRejects(f);
+        if (alreadyPointed) yield return new WaitForSeconds(0.2f);
+        else if (crew != null) yield return crew.SkepticRejects(f);
         else yield return new WaitForSeconds(1.5f);
         if (f.marker == null) yield break;
         Vector3 full = f.marker.transform.localScale;
@@ -654,6 +688,15 @@ public class ClutterScout : MonoBehaviour
         return shot.pos + dir.normalized * 2.5f;
     }
 
+    // CHANGED: new. The same for any camera view.
+    public static Vector3 EdgeOf(Vector3 pos, Quaternion rot, float fov, float across, float down)
+    {
+        float half = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+        Vector3 dir = (rot * new Vector3((across - 0.5f) * 2f * half, (0.5f - down) * 2f * half, 1f)).normalized;
+        if (Physics.Raycast(pos, dir, out RaycastHit hit, 20f)) return hit.point - dir * 0.03f;
+        return pos + dir * 1.5f;
+    }
+
     // Draws a line from a pixel in the picture into the solid room.
     static bool Hit(Shot shot, float px, float py, out RaycastHit hit, bool bothSides = true)
     {
@@ -742,19 +785,20 @@ public class ClutterScout : MonoBehaviour
     }
 
     // Plain code, not AI: a finding only counts if it lands on something real in the room.
-    void AddFinding(Shot shot, Item item)
+    // CHANGED: says what happened, so the Scout can learn from it
+    string AddFinding(Shot shot, Item item)
     {
-        if (item.confidence < minConfidence) return;
+        if (item.confidence < minConfidence) return "not marked, because you're not sure enough";
 
         bool boxOk = item.left >= 0 && item.top >= 0 && item.right <= W && item.bottom <= H
                   && item.right - item.left >= 4 && item.bottom - item.top >= 4;
-        if (!boxOk) { rejected++; return; }
+        if (!boxOk) { rejected++; return "failed, the box is outside the picture or too small"; }
 
         // Small things: aim at the middle, then a little lower if the middle misses.
         float cx = (item.left + item.right) * 0.5f;
         float cy = (item.top + item.bottom) * 0.5f;
         if (!Hit(shot, cx, cy, out RaycastHit hit)
-            && !Hit(shot, cx, Mathf.Lerp(cy, item.bottom, 0.5f), out hit)) { rejected++; return; }
+            && !Hit(shot, cx, Mathf.Lerp(cy, item.bottom, 0.5f), out hit)) { rejected++; return "failed, there's nothing solid there"; }
 
         // CHANGED: rough real size, so the Skeptic knows how far to zoom
         float pixels = Mathf.Max(item.right - item.left, item.bottom - item.top);
@@ -780,7 +824,7 @@ public class ClutterScout : MonoBehaviour
                 Destroy(same.proof);
                 same.proof = Crop(shot.photo, item);
             }
-            return;
+            return "same thing as item " + same.number + ", '" + same.name + "'";
         }
 
         var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -799,6 +843,8 @@ public class ClutterScout : MonoBehaviour
         };
         found.seenIn.Add(shot);
         findings.Add(found);
+        found.number = findings.Count;
+        return "marked as item " + found.number;
     }
 
     // CHANGED: new. After the Skeptic fixes the names, two nearby markers with the same name are one thing.

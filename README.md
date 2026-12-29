@@ -66,11 +66,34 @@ mostly in one direction, and it only listens while a question is on screen.
 If it misses you, select **Clutter Scout** and lower **Nod Degrees** or
 **Shake Degrees**. If it answers by accident, raise them.
 
+## How the agents make their own choices (tool calling)
+The Scout and the Skeptic aren't just prompts. Each one gets a job and a list of actions.
+Claude picks an action, our code does it in the 3D room, Claude sees the result, and it
+picks the next one. This repeats until the job is done. Their bodies walk where the AI chose.
+
+| Agent | Actions it can choose |
+|---|---|
+| Scout | `look_around` (walk and take a picture), `mark_items`, `finish` |
+| Skeptic | `look_at` (see an item from any side, standing or crouching), `measure` (real size in cm), `decide` |
+
+Plain code keeps them honest:
+- The Scout can't finish until it has seen most of the room. If it tries, it's told what it missed.
+- The Skeptic can't judge an item it hasn't looked at.
+- Both have a limit on pictures and turns, so they can't run forever.
+
+Files: `AgentBrain.cs` (the loop, works for any agent), `ClutterScoutAgents.cs` (jobs and
+actions), `Json.cs` (reads replies). To add an agent, give `AgentBrain` a job, a list of
+tools, and a function that does each action.
+
+It's slower than the older way, where our code picked the pictures. For a quick run,
+select **Clutter Scout** and turn off **Use Tools**. The older way is also the backup if
+an agent fails.
+
 ## How the bodies work
 `AdvisorBody.cs` is one body script for all three people. `Advisor.cs` runs the Advisor.
 `Crew.cs` runs the Scout and the Skeptic. The Scout's pictures are real: each one is
-taken when he gets to its spot. The Skeptic's walking is for show, because the AI checks
-several finds at once and she visits as many as she can.
+taken when he gets to its spot. With tool calling on, the Skeptic
+also walks to each spot she chose to look from.
 
 - **Characters:** Microsoft Rocketbox avatars with real recorded moves (stand,
   talk, nod, shake, walk). Blender joined each one into one file, like `Advisor.fbx`.
@@ -87,9 +110,11 @@ several finds at once and she visits as many as she can.
 - If the Advisor's character is missing, a floating purple ball talks instead.
 
 ## Use it for something else
-For a new challenge, change what the agents look for. In `ClutterScout.cs`:
-- `Prompt` tells the Scout what to find.
-- `SkepticPrompt` tells the Skeptic what to doubt.
+For a new challenge, change what the agents look for. In `ClutterScoutAgents.cs`:
+- `ScoutJob` tells the Scout what to find.
+- `SkepticJob` tells the Skeptic what to doubt.
+
+The older way uses `Prompt` and `SkepticPrompt` in `ClutterScout.cs`.
 
 The rest stays the same.
 

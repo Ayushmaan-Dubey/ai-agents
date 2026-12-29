@@ -94,6 +94,7 @@ public class Crew : MonoBehaviour
     public void Flash(ClutterScout.Shot shot)
     {
         if (view == null || !finder.Ready) return;
+        view.material.SetColor("_BaseColor", new Color(1f, 0.85f, 0.2f));
         Vector3 hand = finder.RightHand.position;
         Vector3 a = ClutterScout.EdgeOf(shot, 0.02f, 0.02f), b = ClutterScout.EdgeOf(shot, 0.98f, 0.02f);
         Vector3 c = ClutterScout.EdgeOf(shot, 0.98f, 0.98f), d = ClutterScout.EdgeOf(shot, 0.02f, 0.98f);
@@ -123,12 +124,74 @@ public class Crew : MonoBehaviour
         pointedAt.Add(f); // too late to point at it now
     }
 
+    // ---------------- actions the AI asks for ----------------
+
+    // CHANGED: new. Shows what an agent is thinking above its head.
+    public void Think(bool isScout, string words)
+    {
+        AdvisorBody body = isScout ? finder : checker;
+        if (body != null && body.Ready) body.Think(words);
+    }
+
+    public IEnumerator SkepticLooks(Vector3 eye, Vector3 target)
+    {
+        if (checker == null || !checker.Ready) yield break;
+        checkerBusy = true;
+        checker.pointAt = null;
+        Vector3 place = checker.FreeNear(eye, You);
+        if (Vector3.Distance(place, checker.Goal) > 0.2f)
+        {
+            checker.lookAt = null;
+            checker.WalkTo(place);
+            float giveUp = Time.time + 5f;
+            while (checker.Walking && Time.time < giveUp) yield return null;
+        }
+        checker.lookAt = target;
+        yield return new WaitForSeconds(0.45f);
+    }
+
+    public void SkepticFlash(Vector3 pos, Quaternion rot, float fov)
+    {
+        if (view == null || checker == null || !checker.Ready) return;
+        view.material.SetColor("_BaseColor", new Color(0.4f, 0.8f, 1f));
+        Vector3 eyes = checker.Mouth + Vector3.up * 0.08f;
+        Vector3 a = ClutterScout.EdgeOf(pos, rot, fov, 0.02f, 0.02f), b = ClutterScout.EdgeOf(pos, rot, fov, 0.98f, 0.02f);
+        Vector3 c = ClutterScout.EdgeOf(pos, rot, fov, 0.98f, 0.98f), d = ClutterScout.EdgeOf(pos, rot, fov, 0.02f, 0.98f);
+        var line = new[] { eyes, a, b, eyes, c, b, c, d, eyes, d, a };
+        view.positionCount = line.Length;
+        view.SetPositions(line);
+        view.enabled = true;
+        viewUntil = Time.time + 0.45f;
+    }
+
+    public IEnumerator SkepticPoints(ClutterScout.Finding f)
+    {
+        if (checker == null || !checker.Ready) yield break;
+        checkerBusy = true;
+        if (Vector3.Distance(checker.transform.position, f.spot) > 2f) yield return VisitFind(f, 4f);
+        checker.lookAt = checker.pointAt = f.spot;
+        yield return new WaitForSeconds(0.5f);
+        checker.Gesture("No");
+        yield return new WaitForSeconds(0.9f);
+        checker.pointAt = null;
+    }
+
+    public void SkepticNods() { if (checker != null && checker.Ready) checker.Gesture("Yes"); }
+
+    public void SkepticDone()
+    {
+        checkerBusy = false;
+        nextLook = 0f;
+        if (checker != null) checker.pointAt = checker.lookAt = null;
+    }
+
     IEnumerator SkepticAtWork()
     {
         while (true)
         {
             yield return null;
             if (checker == null || !checker.Ready) yield break;
+            if (scout.ToolsRunning) continue; // CHANGED: the AI is steering her itself
             if (scout.CurrentPhase == ClutterScout.Phase.Scouting) { visited.Clear(); pointedAt.Clear(); mistakes.Clear(); }
 
             if (mistakes.Count > 0)
