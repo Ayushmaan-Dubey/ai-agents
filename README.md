@@ -47,6 +47,7 @@ it was really the open back of an office chair, distorted by the scan.
 | Test left and right sound | | T |
 | Test the lips ("Bob. Pop.") | | L |
 | Lips earlier or later | | [ or ] |
+| Talk to the Advisor | Hold RB | Hold V |
 | Walk | Left stick | WASD |
 | Face straight ahead | Y | R |
 
@@ -75,6 +76,7 @@ picks the next one. This repeats until the job is done. Their bodies walk where 
 |---|---|
 | Scout | `look_around` (walk and take a picture), `mark_items`, `finish` |
 | Skeptic | `look_at` (see an item from any side, standing or crouching), `measure` (real size in cm), `decide` |
+| Advisor | `answer_items`, `put_back` (undo), `show_item`, `send_scout`, `send_skeptic`, `start_search` |
 
 Plain code keeps them honest:
 - The Scout can't finish until it has seen most of the room. If it tries, it's told what it missed.
@@ -88,6 +90,20 @@ tools, and a function that does each action.
 It's slower than the older way, where our code picked the pictures. For a quick run,
 select **Clutter Scout** and turn off **Use Tools**. The older way is also the backup if
 an agent fails.
+
+## Talking to the Advisor
+Hold **RB** on the controller (or **V**), talk, and let go. Try "What's the worst mess?",
+"Skip the cables", "Put that one back" or "Check behind the chair again".
+
+1. `Listener.cs` records from the Mac's own mic. The AirPods mic would make AirPods sound worse.
+2. [yap](https://github.com/finnvoor/yap) turns it into text on the Mac, for free. Set up once: `brew install yap`
+3. `AdvisorAgent.cs` gives Claude your words, the item list and a picture of what you see.
+4. She does it with a tool, or just answers. She remembers the conversation.
+
+No LiveKit needed, because it all runs on one Mac. It would help if people on different
+computers had to talk to each other.
+
+The recording stays on the Mac and is deleted. Your words and the picture go to Claude.
 
 ## How the bodies work
 `AdvisorBody.cs` is one body script for all three people. `Advisor.cs` runs the Advisor.

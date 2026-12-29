@@ -39,6 +39,13 @@ public class AgentBrain
 
     readonly List<string> messages = new List<string>(); // only ever added to, never changed
 
+    // CHANGED: for agents you can talk to. A reply without an action is something it says to you.
+    public bool canChat;
+    public string Said { get; private set; }
+    readonly List<string> unsent = new List<string>(); // results that go along with your next question
+    string key, front;
+    Func<Call, Result, IEnumerator> act;
+
     public static string Photo(Texture2D photo)
     {
         return "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/jpeg\",\"data\":\""
@@ -46,15 +53,39 @@ public class AgentBrain
     }
     public static string Words(string text) { return "{\"type\":\"text\",\"text\":" + Json.Quote(text) + "}"; }
 
-    // act: does one action in the room and fills in the result.
-    public IEnumerator Run(string key, string job, List<string> start, List<Tool> tools, Func<Call, Result, IEnumerator> act)
+    public void Setup(string key, string job, List<Tool> tools, Func<Call, Result, IEnumerator> act)
     {
-        string front = "{\"model\":" + Json.Quote(model) + ",\"max_tokens\":16000"
+        this.key = key;
+        this.act = act;
+        front = "{\"model\":" + Json.Quote(model) + ",\"max_tokens\":16000"
                      + ",\"cache_control\":{\"type\":\"ephemeral\"}" // old turns cost much less
                      + ",\"output_config\":{\"effort\":" + Json.Quote(effort) + "}"
                      + ",\"system\":" + Json.Quote(job) + ",\"tools\":[" + string.Join(",", tools.ConvertAll(ToJson)) + "]"
                      + ",\"messages\":[";
-        messages.Add("{\"role\":\"user\",\"content\":[" + string.Join(",", start) + "]}");
+    }
+
+    // act: does one action in the room and fills in the result.
+    public IEnumerator Run(string key, string job, List<string> start, List<Tool> tools, Func<Call, Result, IEnumerator> act)
+    {
+        Setup(key, job, tools, act);
+        yield return Ask(start);
+    }
+
+    // CHANGED: can be called again and again. It remembers everything said before.
+    public IEnumerator Ask(List<string> start)
+    {
+        Finished = Failed = false;
+        Said = "";
+        Turns = 0;
+        yield return Work(start);
+        if (!Finished) { messages.Clear(); unsent.Clear(); } // something broke, so start fresh next time
+    }
+
+    IEnumerator Work(List<string> start)
+    {
+        unsent.AddRange(start);
+        messages.Add("{\"role\":\"user\",\"content\":[" + string.Join(",", unsent) + "]}");
+        unsent.Clear();
 
         int reminders = 0;
         while (Turns < maxTurns)
@@ -65,7 +96,7 @@ public class AgentBrain
             yield return Send(key, front, r => reply = r);
             if (reply == null) { Failed = true; yield break; }
 
-            string content = null, stop = "";
+            string content = null, stop = "", words = "";
             var calls = new List<Call>();
             try
             {
@@ -76,6 +107,7 @@ public class AgentBrain
                 foreach (object o in Json.Items(all, "content"))
                 {
                     var block = (Dictionary<string, object>)o;
+                    if (Json.Str(block, "type") == "text") words += Json.Str(block, "text") + " ";
                     if (Json.Str(block, "type") != "tool_use") continue;
                     block.TryGetValue("input", out object input);
                     calls.Add(new Call { id = Json.Str(block, "id"), name = Json.Str(block, "name"),
@@ -94,6 +126,7 @@ public class AgentBrain
 
             if (calls.Count == 0)
             {
+                if (canChat && words.Trim().Length > 0) { Said = words.Trim(); Finished = true; yield break; }
                 if (++reminders > 2) { Failed = true; yield break; }
                 messages.Add("{\"role\":\"user\",\"content\":[" + Words("Keep going by using a tool. The job isn't finished yet.") + "]}");
                 continue;
@@ -101,7 +134,7 @@ public class AgentBrain
 
             // Every action needs an answer, and all the answers go back together.
             var answers = new List<string>();
-            bool done = false;
+            bool done = false, trouble = false;
             foreach (Call call in calls)
             {
                 var result = new Result();
@@ -112,9 +145,11 @@ public class AgentBrain
                 answers.Add("{\"type\":\"tool_result\",\"tool_use_id\":" + Json.Quote(call.id)
                           + (result.error ? ",\"is_error\":true" : "") + ",\"content\":[" + string.Join(",", parts) + "]}");
                 if (result.finished) done = true;
+                if (result.error) trouble = true;
             }
+            // CHANGED: when chatting, a problem goes back to Claude first, so it can tell you about it
+            if (done && !(canChat && trouble)) { unsent.AddRange(answers); Finished = true; yield break; }
             messages.Add("{\"role\":\"user\",\"content\":[" + string.Join(",", answers) + "]}");
-            if (done) { Finished = true; yield break; }
         }
         Debug.LogWarning(name + " used all " + maxTurns + " turns.");
     }

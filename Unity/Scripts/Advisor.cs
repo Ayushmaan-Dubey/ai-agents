@@ -12,7 +12,7 @@ using UnityEngine.InputSystem;
 // It uses the Mac's built-in voice, so it's free. Press M to mute.
 // Press T to test the sound: it goes to your left and says "left", then to your right and says "right".
 // The Clutter Scout adds it for you. You don't need to put it in the scene.
-public class Advisor : MonoBehaviour
+public partial class Advisor : MonoBehaviour
 {
     public string voice = "";          // empty = your Mac's own voice. Terminal: say -v '?' lists the others
     public int wordsPerMinute = 190;
@@ -79,7 +79,8 @@ public class Advisor : MonoBehaviour
         voiceDelay = PlayerPrefs.GetFloat("Advisor voice delay", voiceDelay);
         transform.position = HomeSpot();
         scout.OnAnswer += Answered;
-        Say("Hi, I'm your advisor. Press X, and I'll send the team to look around.");
+        StartListening(); // CHANGED: you can talk to her now
+        Say("Hi, I'm your advisor. Press X to send the team. Hold the right bumper to talk to me.");
     }
 
     void OnDestroy()
@@ -121,7 +122,8 @@ public class Advisor : MonoBehaviour
             lastPhase = scout.CurrentPhase;
             PhaseChanged();
         }
-        if (scout.CurrentPhase == ClutterScout.Phase.Ready) Guide();
+        UpdateChat(); // CHANGED
+        if (scout.CurrentPhase == ClutterScout.Phase.Ready && !Chatting) Guide();
         scout.SpokenFor = spokenFor; // CHANGED: the screen only asks about the thing she's asking about
     }
 
@@ -152,6 +154,19 @@ public class Advisor : MonoBehaviour
     {
         target = spokenFor = null;
         finished = false;
+        // CHANGED: a small job you asked for gets a small update, not the whole speech
+        if (scout.Mission.Length > 0)
+        {
+            if (lastPhase == ClutterScout.Phase.Checking && scout.ScoutFound > 0 && scout.MissionResult.Length == 0 && scout.SentScout)
+                Tell("The Scout found something. The Skeptic is checking it.");
+            else if (lastPhase == ClutterScout.Phase.Ready)
+            {
+                foreach (var f in scout.Unanswered()) Prepare(Question(f));
+                Tell(scout.MissionResult);
+            }
+            return;
+        }
+        if (lastPhase == ClutterScout.Phase.Scouting && (thinking || replying)) return; // she just told you
         if (lastPhase == ClutterScout.Phase.Scouting) Say("Okay. The Scout is taking pictures of the room.");
         else if (lastPhase == ClutterScout.Phase.Checking)
             Say("The Scout found " + Count(scout.ScoutFound, "thing") + ". Now the Skeptic is double-checking.");
@@ -484,6 +499,7 @@ public class Advisor : MonoBehaviour
 
     void OnGUI()
     {
+        ChatText(); // CHANGED
         if (Time.time < tuneTextUntil)
             GUI.Label(new Rect(10, Screen.height * 0.5f, 600, 40), "Lip delay: " + voiceDelay.ToString("0.00") + " seconds",
                 new GUIStyle(GUI.skin.label) { fontSize = 26 });

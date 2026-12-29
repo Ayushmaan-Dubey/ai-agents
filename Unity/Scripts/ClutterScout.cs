@@ -170,6 +170,16 @@ public partial class ClutterScout : MonoBehaviour
     public int ThrownOut { get { return thrownOut; } }
     public string FirstMistake { get; private set; } // CHANGED: short version, for saying out loud
     public Finding Asked { get { return asked; } }
+
+    // CHANGED: what the talking Advisor needs
+    public bool HoldAnswers { get; set; }              // ignore nods while you two are talking
+    public bool Busy { get { return busy; } }
+    public string Status { get { return status; } }
+    public string Mission { get; private set; } = "";  // a small extra job you asked for. Empty = the full search
+    public string MissionResult { get; private set; } = "";
+    public List<Finding> Everything { get { return new List<Finding>(findings); } }
+    public List<Finding> Skipped { get { return new List<Finding>(skipped); } }
+    public string Key() { return ReadKey(); }
     // CHANGED: the one the Advisor is asking about out loud, and since when
     public Finding SpokenFor
     {
@@ -253,7 +263,7 @@ public partial class ClutterScout : MonoBehaviour
         else if (no)
         {
             Finding gone = lookedAt;
-            Remove(gone);
+            Skip(gone); // CHANGED: kept aside, so you can ask the Advisor to bring it back
             asked = lookedAt = null;
             Answered("NO", Color.red);
             if (OnAnswer != null) OnAnswer(gone, false);
@@ -299,6 +309,7 @@ public partial class ClutterScout : MonoBehaviour
         if (head == null) head = FindFirstObjectByType<PlayerMove>();
         return useHeadAnswers && head != null && head.HeadLive && !busy
             && asked != null && !asked.approved && Time.time > quietUntil
+            && !HoldAnswers
             && (!useAdvisor || SpokenFor == asked); // CHANGED: what you hear and what you answer always match
     }
 
@@ -326,6 +337,9 @@ public partial class ClutterScout : MonoBehaviour
         thrownOutList.Clear();
         anyAsked = false;
         while (findings.Count > 0) Remove(findings[0]);
+        while (skipped.Count > 0) { Finding f = skipped[0]; skipped.RemoveAt(0); Remove(f); }
+        lastNumber = 0;
+        Mission = "";
         status = "Scout is taking pictures...";
         yield return null; // lets old markers disappear before the pictures
 
@@ -843,7 +857,7 @@ public partial class ClutterScout : MonoBehaviour
         };
         found.seenIn.Add(shot);
         findings.Add(found);
-        found.number = findings.Count;
+        found.number = ++lastNumber; // CHANGED: numbers are never used twice
         return "marked as item " + found.number;
     }
 
@@ -882,6 +896,20 @@ public partial class ClutterScout : MonoBehaviour
     static void Paint(GameObject marker, Color color)
     {
         marker.GetComponent<Renderer>().material.SetColor("_BaseColor", color);
+    }
+
+    // CHANGED: new. Things you said no to. They're hidden, not deleted.
+    readonly List<Finding> skipped = new List<Finding>();
+    int lastNumber;
+
+    void Skip(Finding f)
+    {
+        findings.Remove(f);
+        markers.Remove(f.marker);
+        if (f.marker != null) f.marker.SetActive(false);
+        f.approved = false;
+        skipped.Add(f);
+        if (asked == f) asked = lookedAt = null;
     }
 
     void Remove(Finding f)

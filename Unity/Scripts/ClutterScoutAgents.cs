@@ -67,8 +67,10 @@ public partial class ClutterScout
         return backs < 0.1f * total ? hits / (float)total : 0f; // the back of a wall doesn't count
     }
 
-    IEnumerator ScoutAgent(string key, AgentBrain brain)
+    // CHANGED: task = one thing you asked for. Empty means search the whole room.
+    IEnumerator ScoutAgent(string key, AgentBrain brain, string task = "")
     {
+        int maxLooks = task.Length > 0 ? 4 : scoutMaxLooks;
         // The map: up to 6 places to stand, spread out.
         var places = OpenPlaces();
         var spots = new List<Spot>();
@@ -105,7 +107,14 @@ public partial class ClutterScout
             map.Append("Spot ").Append(i + 1).Append(" at x ").Append(spots[i].eye.x.ToString("0.0")).Append(", z ")
                .Append(spots[i].eye.z.ToString("0.0")).Append(": directions ").Append(string.Join(", ", spots[i].open)).Append('\n');
         }
-        map.Append("You can take up to ").Append(scoutMaxLooks).Append(" pictures.");
+        map.Append("You can take up to ").Append(maxLooks).Append(" pictures.");
+        if (task.Length > 0)
+        {
+            map.Append("\nThe room was already searched. The person now wants one thing from you: '").Append(task)
+               .Append("'. Do only that, with as few pictures as you need, then finish. Already marked, so don't mark them again:");
+            foreach (Finding f in findings)
+                map.Append("\n- ").Append(f.name).Append(" at x ").Append(f.spot.x.ToString("0.0")).Append(", z ").Append(f.spot.z.ToString("0.0"));
+        }
         if (room.Count == 0) yield break;
 
         var seen = new HashSet<Vector3Int>();
@@ -145,7 +154,7 @@ public partial class ClutterScout
             {
                 int n = (int)Json.Num(call.input, "spot") - 1;
                 if (n < 0 || n >= spots.Count) { result.error = true; result.text = "There's no spot with that number."; yield break; }
-                if (pictures.Count >= scoutMaxLooks)
+                if (pictures.Count >= maxLooks)
                 { result.error = true; result.text = "No pictures left. Mark what you have, then finish."; yield break; }
 
                 float yaw = Turn((float)Json.Num(call.input, "direction"));
@@ -167,7 +176,7 @@ public partial class ClutterScout
                 seen.UnionWith(parts);
                 result.photo = shot.photo;
                 result.text = "Picture " + pictures.Count + ", from spot " + (n + 1) + " facing " + yaw + ". Pictures left: "
-                            + (scoutMaxLooks - pictures.Count) + ".";
+                            + (maxLooks - pictures.Count) + ".";
             }
             else if (call.name == "mark_items")
             {
@@ -195,7 +204,7 @@ public partial class ClutterScout
                 int found = 0;
                 foreach (Vector3Int part in room) if (seen.Contains(part)) found++;
                 float share = found / (float)room.Count;
-                if (share < 0.85f && sentBack < 4 && pictures.Count < scoutMaxLooks)
+                if (task.Length == 0 && share < 0.85f && sentBack < 4 && pictures.Count < maxLooks)
                 {
                     int bestSpot = 0, bestYaw = 0, most = 0;
                     for (int s = 0; s < spots.Count; s++)
@@ -280,7 +289,7 @@ public partial class ClutterScout
         return eyes;
     }
 
-    IEnumerator SkepticAgent(string key, AgentBrain brain, List<Finding> items)
+    IEnumerator SkepticAgent(string key, AgentBrain brain, List<Finding> items, string question = "")
     {
         List<Vector3> places = OpenPlaces();
         var pictures = new List<CloseUp>();
@@ -288,7 +297,8 @@ public partial class ClutterScout
         var left = new HashSet<Finding>(items);
 
         var start = new List<string> { AgentBrain.Words("The Scout marked " + items.Count + " items. Its photo of each one is below. " +
-            "You can take up to " + skepticMaxLooks + " pictures. Direction 0 is +z, 90 is +x, 180 is -z, 270 is -x.") };
+            "You can take up to " + skepticMaxLooks + " pictures. Direction 0 is +z, 90 is +x, 180 is -z, 270 is -x."
+            + (question.Length > 0 ? " The person asked you to check this again: '" + question + "'. Look carefully from new sides." : "")) };
         for (int i = 0; i < items.Count; i++)
         {
             Finding f = items[i];
@@ -421,5 +431,115 @@ public partial class ClutterScout
 
         foreach (CloseUp c in pictures) Destroy(c.photo);
         if (crew != null) crew.SkepticDone();
+    }
+
+    // ---------------- jobs the Advisor can give ----------------
+
+    public void StartSearch() { if (!busy) StartCoroutine(Scout()); }
+
+    // Says yes or no for you, when you tell the Advisor out loud.
+    public void AnswerFor(Finding f, bool yes)
+    {
+        if (!findings.Contains(f)) return;
+        if (!yes) { Skip(f); return; }
+        f.approved = true;
+        Paint(f.marker, Color.green);
+    }
+
+    // Undoes a yes or a no.
+    public bool PutBack(Finding f)
+    {
+        if (skipped.Remove(f))
+        {
+            findings.Add(f);
+            markers.Add(f.marker);
+            f.marker.SetActive(true);
+        }
+        else if (!findings.Contains(f) || !f.approved) return false;
+        f.approved = false;
+        Paint(f.marker, Blue);
+        return true;
+    }
+
+    // What you're looking at right now, without people or markers in it.
+    public Texture2D YourView()
+    {
+        Camera cam = Camera.main;
+        return Snap(cam.transform.position, cam.transform.rotation, Mathf.Clamp(cam.fieldOfView, 30f, 90f), 800, 600);
+    }
+
+    public bool SentScout { get; private set; } // was the last small job for the Scout?
+    public void SendScout(string task) { SentScout = true; if (!busy) StartCoroutine(ScoutAgain(task)); }
+    public void SendSkeptic(List<Finding> items, string question) { SentScout = false; if (!busy) StartCoroutine(CheckAgain(items, question)); }
+
+    IEnumerator ScoutAgain(string task)
+    {
+        string key = ReadKey();
+        if (key == null) yield break;
+        busy = ToolsRunning = true;
+        Mission = task;
+        MissionResult = "";
+        thrownOut = 0;
+        FirstMistake = "";
+        CurrentPhase = Phase.Scouting;
+        var before = new HashSet<Finding>(findings);
+        var scoutBrain = new AgentBrain { model = model, effort = agentEffort, maxTurns = 8 };
+        yield return ScoutAgent(key, scoutBrain, task);
+        if (crew != null) crew.ScoutDone();
+
+        List<Finding> fresh = findings.FindAll(f => !before.Contains(f));
+        scoutFound = fresh.Count;
+        double dollars = scoutBrain.Dollars;
+        if (fresh.Count > 0 && useSkeptic)
+        {
+            CurrentPhase = Phase.Checking;
+            var skepticBrain = new AgentBrain { model = skepticModel, effort = agentEffort, maxTurns = 10 };
+            yield return SkepticAgent(key, skepticBrain, fresh);
+            dollars += skepticBrain.Dollars;
+            MergeSameNames();
+        }
+        var names = new List<string>();
+        foreach (Finding f in fresh) if (findings.Contains(f)) names.Add(f.name);
+        MissionResult = names.Count > 0 ? "The Scout found " + string.Join(", and ", names) + "."
+                      : fresh.Count > 0 ? "The Scout found something, but the Skeptic threw it out. " + FirstMistake
+                      : scoutBrain.Finished ? "The Scout looked, but didn't find anything new." : "Sorry, the Scout ran into a problem.";
+        EndMission(dollars);
+    }
+
+    IEnumerator CheckAgain(List<Finding> items, string question)
+    {
+        string key = ReadKey();
+        if (key == null) yield break;
+        busy = ToolsRunning = true;
+        Mission = question;
+        MissionResult = "";
+        thrownOut = 0;
+        FirstMistake = "";
+        foreach (Finding f in items) { f.skepticNote = ""; if (!f.approved) Paint(f.marker, Yellow); }
+        CurrentPhase = Phase.Checking;
+        var brain = new AgentBrain { model = skepticModel, effort = agentEffort, maxTurns = 10 };
+        yield return SkepticAgent(key, brain, items, question);
+        var words = new StringBuilder();
+        foreach (Finding f in items)
+        {
+            if (f.skepticNote.Length == 0) { f.skepticNote = "Skeptic couldn't check this one"; if (!f.approved) Paint(f.marker, Blue); }
+            int colon = f.skepticNote.IndexOf(": ", StringComparison.Ordinal);
+            string reason = colon > 0 ? f.skepticNote.Substring(colon + 2).Trim() : "";
+            words.Append(f.skepticNote.StartsWith("Skeptic agrees") ? "The Skeptic says the " + f.name.ToLower() + " is real. "
+                       : f.skepticNote.StartsWith("Skeptic threw") ? "The Skeptic threw out the " + f.name.ToLower() + ". "
+                       : colon > 0 ? "The Skeptic doubts the " + f.name.ToLower() + ". "
+                       : "The Skeptic couldn't check the " + f.name.ToLower() + ". ");
+            if (items.Count == 1 && reason.Length > 0 && reason.Length < 90) words.Append(reason);
+        }
+        MissionResult = items.Count <= 3 ? words.ToString() : "The Skeptic checked them again and threw out " + thrownOut + ".";
+        EndMission(brain.Dollars);
+    }
+
+    void EndMission(double dollars)
+    {
+        Debug.Log("That extra job cost about $" + dollars.ToString("0.00") + ".");
+        status = "Ready";
+        ToolsRunning = busy = false;
+        CurrentPhase = Phase.Ready;
     }
 }
