@@ -17,14 +17,23 @@ public class Advisor : MonoBehaviour
     public string voice = "";          // empty = your Mac's own voice. Terminal: say -v '?' lists the others
     public int wordsPerMinute = 190;
     public float remindAfterSeconds = 12f;
+    public float voiceDelay = 0.2f; // CHANGED: AirPods play sound a little late, so her lips wait this long. Tune with [ and ]
 
     [HideInInspector] public ClutterScout scout;
 
     AudioSource speaker;
+    // CHANGED: she has a human body now. The ball is only used if the body is missing, and for the sound test.
+    AdvisorBody body;
+    Vector3 stoodFor;      // where you were when she last picked a spot
+    float turnedAwaySince, pointUntil;
+    ClutterScout.Finding placedFor;
     Transform orb;
     readonly Dictionary<string, AudioClip> ready = new Dictionary<string, AudioClip>();
     readonly HashSet<string> making = new HashSet<string>();
     readonly float[] loudness = new float[256];
+    readonly Dictionary<string, MouthTrack> mouths = new Dictionary<string, MouthTrack>();
+    MouthTrack mouth;      // the lip shapes for the line she's saying
+    float mouthTime, tuneTextUntil;
     int makingNow, lineNumber, reminders, praise;
     string subtitle = "";
     float subtitleUntil, lastTalk, askedSince;
@@ -57,6 +66,17 @@ public class Advisor : MonoBehaviour
         speaker.maxDistance = 20f;
         speaker.rolloffMode = AudioRolloffMode.Linear;
 
+        // CHANGED: build the human body
+        body = new GameObject("Advisor human").AddComponent<AdvisorBody>();
+        if (body.Build(scout))
+        {
+            orb.gameObject.SetActive(false);
+            scout.AdvisorHead = body.HeadSpot;
+            Transform eyes = Camera.main.transform;
+            if (body.FindPlace(eyes.position, eyes.forward, null, out Vector3 spot)) body.Teleport(spot);
+            stoodFor = eyes.position;
+        }
+        voiceDelay = PlayerPrefs.GetFloat("Advisor voice delay", voiceDelay);
         transform.position = HomeSpot();
         scout.OnAnswer += Answered;
         Say("Hi, I'm your advisor. Press X, and I'll send the team to look around.");
@@ -76,6 +96,19 @@ public class Advisor : MonoBehaviour
             if (muted) speaker.Stop();
         }
 
+        // CHANGED: lip sync tuning. L says words that shut her lips, [ makes her lips earlier, ] later.
+        if (keys != null && keys.lKey.wasPressedThisFrame && !muted)
+        {
+            Say("Bob. Pop. Bob. Pop. Bob. Pop.");
+            letItFinish = true;
+        }
+        if (keys != null && (keys.leftBracketKey.wasPressedThisFrame || keys.rightBracketKey.wasPressedThisFrame))
+        {
+            voiceDelay = Mathf.Clamp(voiceDelay + (keys.rightBracketKey.wasPressedThisFrame ? 0.03f : -0.03f), 0f, 0.6f);
+            PlayerPrefs.SetFloat("Advisor voice delay", voiceDelay);
+            tuneTextUntil = Time.time + 3f;
+        }
+
         // CHANGED: new sound test
         if (keys != null && keys.tKey.wasPressedThisFrame && !testing && !muted) StartCoroutine(TestSides());
         if (testing) { Move(); return; }
@@ -89,12 +122,14 @@ public class Advisor : MonoBehaviour
             PhaseChanged();
         }
         if (scout.CurrentPhase == ClutterScout.Phase.Ready) Guide();
+        scout.SpokenFor = spokenFor; // CHANGED: the screen only asks about the thing she's asking about
     }
 
     // CHANGED: new. Checks that sound really comes from the side the ball is on.
     IEnumerator TestSides()
     {
         testing = true;
+        orb.gameObject.SetActive(true);
         for (int side = -1; side <= 1; side += 2)
         {
             Transform eyes = Camera.main.transform;
@@ -107,6 +142,7 @@ public class Advisor : MonoBehaviour
             while (Talking && Time.time < giveUp) yield return null;
         }
         testing = false;
+        if (body.Ready) orb.gameObject.SetActive(false);
         spokenFor = null; // asks the current question again
     }
 
@@ -150,7 +186,7 @@ public class Advisor : MonoBehaviour
 
         // You're looking at something: ask about it. If it isn't the one I pointed to, wait a bit first.
         if (asked != null && !asked.approved && asked != spokenFor
-            && (asked == target || Time.time - askedSince > 1f))
+            && (asked == target || Time.time - askedSince > 0.6f))
         {
             target = spokenFor = asked;
             Say(Question(asked));
@@ -178,6 +214,7 @@ public class Advisor : MonoBehaviour
         string[] yeses = { "Got it, added.", "Okay, it's on the list.", "Added." };
         string[] nos = { "Okay, skipping it.", "No problem, it's gone.", "Skipped." };
         string line = (yes ? yeses : nos)[praise++ % 3];
+        if (body.Ready) body.Gesture(yes ? "Yes" : "No"); // CHANGED: she nods or shakes back
 
         quietUntil = Time.time + 1.2f;
         spokenFor = null;
@@ -253,6 +290,7 @@ public class Advisor : MonoBehaviour
         lineNumber++;
         letItFinish = false;
         speaker.Stop();
+        mouth = null;
         subtitle = line;
         subtitleUntil = Time.time + 1f + line.Length / 16f; // long enough to read, even when muted
         if (muted) return;
@@ -270,6 +308,8 @@ public class Advisor : MonoBehaviour
         if (muted || !ready.TryGetValue(line, out AudioClip clip) || clip == null) yield break;
         speaker.clip = clip;
         speaker.Play();
+        mouths.TryGetValue(line, out mouth);
+        mouthTime = 0f;
         subtitleUntil = Time.time + clip.length + 0.3f;
     }
 
@@ -305,6 +345,7 @@ public class Advisor : MonoBehaviour
         while (say != null && !say.HasExited && Time.time < giveUp) yield return null;
 
         AudioClip clip = null;
+        System.Threading.Tasks.Task<MouthTrack> lips = null;
         try
         {
             if (say != null && !say.HasExited) say.Kill();
@@ -315,17 +356,20 @@ public class Advisor : MonoBehaviour
                 {
                     clip = AudioClip.Create("Advisor", sound.Length, 1, rate, false);
                     clip.SetData(sound, 0);
+                    lips = System.Threading.Tasks.Task.Run(() => MouthTrack.Make(sound, rate)); // CHANGED: works out her lip shapes
                 }
                 File.Delete(path);
             }
             if (clip == null) UnityEngine.Debug.LogWarning("The Mac voice made no sound for: " + line);
         }
         catch (Exception e) { UnityEngine.Debug.LogWarning("Couldn't load the Mac voice: " + e.Message); }
+        while (lips != null && !lips.IsCompleted) yield return null;
+        if (lips != null && lips.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) mouths[line] = lips.Result;
         ready[line] = clip;
         makingNow--;
     }
 
-    // ---------------- the body: a floating ball for now ----------------
+    // ---------------- moving ----------------
 
     Vector3 HomeSpot()
     {
@@ -338,8 +382,68 @@ public class Advisor : MonoBehaviour
         return eyes.position + ahead * 1.1f + right * 0.55f + Vector3.down * 0.2f;
     }
 
+    // CHANGED: new. Decides where she stands and what she does.
+    void MoveBody()
+    {
+        Transform eyes = Camera.main.transform;
+        bool pickSpot = false;
+        if (Time.time < quietUntil) { } // CHANGED: finishes her nod before walking off
+        else if (target != placedFor)
+        {
+            placedFor = target;
+            pickSpot = true;
+            pointUntil = Time.time + 60f;
+        }
+        else if (!body.Walking)
+        {
+            Vector3 toHer = body.transform.position - eyes.position; toHer.y = 0f;
+            Vector3 moved = eyes.position - stoodFor; moved.y = 0f;
+            Vector3 ahead = eyes.forward; ahead.y = 0f;
+            if (Vector3.Angle(ahead, toHer) < 60f) turnedAwaySince = Time.time;
+            // Follows you if you walk off, get too close, or keep looking the other way.
+            pickSpot = moved.magnitude > 0.8f || toHer.magnitude < 0.55f
+                    || (target == null && Time.time - turnedAwaySince > 3f);
+        }
+        if (pickSpot)
+        {
+            stoodFor = eyes.position;
+            turnedAwaySince = Time.time;
+            Vector3? thing = null;
+            if (target != null) thing = target.spot;
+            if (body.FindPlace(eyes.position, eyes.forward, thing, out Vector3 spot) && body.WorthWalking(spot, eyes.position)) body.WalkTo(spot);
+        }
+        body.talking = speaker.isPlaying;
+        MoveLips();
+        // Points while she's telling you about it, then lowers her arm.
+        if (target != null && Talking) pointUntil = Time.time + 1.5f;
+        body.pointAt = target != null && Time.time < pointUntil ? target.spot : (Vector3?)null;
+        transform.position = body.Mouth; // the voice comes from her mouth
+    }
+
+    // CHANGED: new. Shows the lip shape that fits the sound you're hearing right now.
+    void MoveLips()
+    {
+        if (speaker.isPlaying) mouthTime = speaker.timeSamples / (float)speaker.clip.frequency;
+        else mouthTime += Time.deltaTime; // the last bit of sound is still on its way to your ears
+        float now = mouthTime - voiceDelay + 0.03f; // real lips move a touch before the sound
+        body.mouthOpen = mouth == null ? 0f : MouthTrack.At(mouth.open, now);
+        body.mouthWide = mouth == null ? 0f : MouthTrack.At(mouth.wide, now);
+        body.mouthRound = mouth == null ? 0f : MouthTrack.At(mouth.round, now);
+    }
+
+    float Loudness()
+    {
+        if (!speaker.isPlaying) return 0f;
+        speaker.GetOutputData(loudness, 0);
+        float sum = 0f;
+        foreach (float s in loudness) sum += s * s;
+        return Mathf.Sqrt(sum / loudness.Length);
+    }
+
     void Move()
     {
+        if (body.Ready && !testing) { MoveBody(); return; }
+
         Vector3 goal = HomeSpot();
         if (target != null && target.marker != null)
         {
@@ -353,19 +457,16 @@ public class Advisor : MonoBehaviour
         transform.position = Vector3.Lerp(transform.position, goal, 1f - Mathf.Exp(-3f * Time.deltaTime));
 
         // Pulses with its voice.
-        float loud = 0f;
-        if (speaker.isPlaying)
-        {
-            speaker.GetOutputData(loudness, 0);
-            foreach (float s in loudness) loud += s * s;
-            loud = Mathf.Sqrt(loud / loudness.Length);
-        }
+        float loud = Loudness();
         float size = 0.14f + Mathf.Min(loud * 0.4f, 0.06f);
         orb.localScale = Vector3.Lerp(orb.localScale, Vector3.one * size, 12f * Time.deltaTime);
     }
 
     void OnGUI()
     {
+        if (Time.time < tuneTextUntil)
+            GUI.Label(new Rect(10, Screen.height * 0.5f, 600, 40), "Lip delay: " + voiceDelay.ToString("0.00") + " seconds",
+                new GUIStyle(GUI.skin.label) { fontSize = 26 });
         if (!Talking || subtitle.Length == 0) return;
         var words = new GUIStyle(GUI.skin.label) { fontSize = 20, wordWrap = true, alignment = TextAnchor.MiddleCenter };
         float w = Screen.width * 0.56f;

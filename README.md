@@ -7,8 +7,9 @@ You confirm each find by **nodding yes** or **shaking your head no**.
 1. **Scout** takes up to 8 pictures around the room and asks Claude what's out of place.
 2. **Plain code** draws a line from each find into the 3D room. No real spot, no marker.
 3. **Skeptic** takes new close-ups from other angles and throws out mistakes.
-4. **Advisor** flies to each find and asks you about it. Its voice comes from
-   where it is. It uses the Mac's free built-in voice, with no AI and no cost.
+4. **Advisor** is a life-size person who walks around the furniture, stands by each
+   find, points at it and asks you about it. Her lips match her words, and her voice
+   comes from her mouth. She uses the Mac's free built-in voice, with no AI and no cost.
 5. **You** have the final say. Nothing counts until you say yes.
 
 Our favorite catch: the Scout reported a "plastic bag". The Skeptic answered that
@@ -28,7 +29,9 @@ it was really the open back of an office chair, distorted by the scan.
    ```
    One key works for every agent.
 2. Copy `Unity/Scripts/*` to `Assets/Scripts/` and `Unity/Editor/*` to `Assets/Editor/`.
-   Replace the older `PlayerMove.cs`.
+   Replace the older `PlayerMove.cs`. Copy the `Unity/Resources` folder into `Assets/`.
+   Unity sets up the character by itself. She may be solid blue-green for about
+   10 seconds the first time.
 3. In the Mac menu bar: **Tools → Load My Room**, then **Tools → Add Clutter Scout**.
 4. Start the AirPods app, then press Play.
 
@@ -40,6 +43,8 @@ it was really the open back of an office chair, distorted by the scan.
 | No, remove it | Shake your head | B or Backspace |
 | Mute the Advisor | | M |
 | Test left and right sound | | T |
+| Test the lips ("Bob. Pop.") | | L |
+| Lips earlier or later | | [ or ] |
 | Walk | Left stick | WASD |
 | Face straight ahead | Y | R |
 
@@ -59,6 +64,19 @@ mostly in one direction, and it only listens while a question is on screen.
 If it misses you, select **Clutter Scout** and lower **Nod Degrees** or
 **Shake Degrees**. If it answers by accident, raise them.
 
+## How the Advisor's body works
+- **Character:** a free Microsoft Rocketbox avatar with real recorded moves (stand,
+  talk, nod, shake, walk). Blender joined them into one file, `Advisor.fbx`.
+- **Walking:** at the start, the code checks the floor in 15 cm squares and marks
+  where a person fits. She takes the shortest free path, around you and the furniture.
+- **Where she stands:** near the find, not in front of it, and not too close to you.
+- **Pointing and looking:** added on top of the recorded moves. She uses the closer arm.
+- **Lips:** before a line plays, `MouthTrack.cs` studies its sound every 10 milliseconds
+  and picks how open, wide and round her mouth should be.
+- **AirPods delay:** AirPods play sound a little late, so her lips wait 0.2 seconds.
+  Press **L** to check, then **[** or **]** to adjust. It remembers your setting.
+- If the character is missing, a floating purple ball talks instead.
+
 ## Use it for something else
 For a new challenge, change what the agents look for. In `ClutterScout.cs`:
 - `Prompt` tells the Scout what to find.
@@ -74,12 +92,15 @@ The rest stays the same.
 | An AI that checks a claim tends to agree with it | The Skeptic must describe what it sees before judging. |
 | Two items close together became one | Items in the same picture always count as two. |
 | The question jumped to another marker mid-nod | Lock the question until the nod or shake is over. |
+| Her mouth only followed loudness, so it looked fake | Pick the lip shape from the sound itself, and wait for the AirPods delay. |
+| She talked about one thing while the screen asked about another | The screen only asks about what she's saying. |
 | One long nod answered twice | Ignore the head for 1.2 seconds after an answer. |
 
 ## Check before every demo
 - [ ] Press **T**. "Left" comes from the left and "right" from the right. If not,
       turn Apple's Spatial Audio off in Control Center, then check that head
       tracking still works.
+- [ ] Press **L**. Her lips match the sound on the headphones you'll use that day.
 - [ ] Replace the robotic Mac voice with a natural one. It's annoying to listen to.
 - [ ] Nod and shake work for someone who has never tried it.
 - [ ] The key works and the account has credit.
@@ -98,3 +119,8 @@ Answers change a little between runs. We haven't measured accuracy yet.
 - The key is read from your home folder. Never put it in the project, and never
   share a built app that uses it.
 - Pictures of the scanned room are sent to Claude. Hide private things first.
+
+## Credits
+The Advisor's body and moves are from
+[Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT license.
+The license is in `Unity/Resources/Advisor/LICENSE.md`.

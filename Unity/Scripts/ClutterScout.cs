@@ -166,6 +166,9 @@ public class ClutterScout : MonoBehaviour
     public int ThrownOut { get { return thrownOut; } }
     public string FirstMistake { get; private set; } // CHANGED: short version, for saying out loud
     public Finding Asked { get { return asked; } }
+    public Finding SpokenFor { get; set; }        // CHANGED: the one the Advisor is asking about out loud
+    public Transform AdvisorHead { get; set; }    // CHANGED: so the info box can stay off her face
+    bool boxOnLeft;
     public event Action<Finding, bool> OnAnswer; // the finding, and true for yes
 
     public int ApprovedCount
@@ -270,7 +273,8 @@ public class ClutterScout : MonoBehaviour
     {
         if (head == null) head = FindFirstObjectByType<PlayerMove>();
         return useHeadAnswers && head != null && head.HeadLive && !busy
-            && asked != null && !asked.approved && Time.time > quietUntil;
+            && asked != null && !asked.approved && Time.time > quietUntil
+            && (!useAdvisor || SpokenFor == asked); // CHANGED: what you hear and what you answer always match
     }
 
     // Shows a big YES or NO, and ignores the head briefly so one long nod can't answer twice.
@@ -341,6 +345,7 @@ public class ClutterScout : MonoBehaviour
             }
         }
 
+        MergeSameNames();
         status = "Scout found " + scoutFound;
         if (useSkeptic) status += "  >  Skeptic threw out " + thrownOut;
         if (notChecked > 0) status += "  (" + notChecked + " couldn't be checked, see Console)";
@@ -744,6 +749,24 @@ public class ClutterScout : MonoBehaviour
         findings.Add(found);
     }
 
+    // CHANGED: new. After the Skeptic fixes the names, two nearby markers with the same name are one thing.
+    void MergeSameNames()
+    {
+        for (int i = 0; i < findings.Count; i++)
+            for (int j = findings.Count - 1; j > i; j--)
+            {
+                Finding a = findings[i], b = findings[j];
+                if (!string.Equals(a.name.Trim(), b.name.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                if (Vector3.Distance(a.spot, b.spot) > 0.5f) continue;
+                bool samePicture = false;
+                foreach (var shot in b.seenIn) if (a.seenIn.Contains(shot)) samePicture = true;
+                if (samePicture) continue; // really are two of them
+                a.seenFrom += b.seenFrom;
+                foreach (var shot in b.seenIn) a.seenIn.Add(shot);
+                Remove(b);
+            }
+    }
+
     static Texture2D Crop(Texture2D photo, Item item)
     {
         const int pad = 40;
@@ -871,6 +894,14 @@ public class ClutterScout : MonoBehaviour
         float photoH = Mathf.Min(w * lookedAt.proof.height / lookedAt.proof.width, 150f);
         float textH = info.CalcHeight(new GUIContent(words), w - 16);
         var box = new Rect(Screen.width - w - 14, 40, w, photoH + textH + 18);
+        // CHANGED: moves to the left side when it would cover the Advisor
+        if (AdvisorHead != null)
+        {
+            Vector3 her = cam.WorldToScreenPoint(AdvisorHead.position);
+            float edge = box.x - Screen.width * 0.08f - (boxOnLeft ? Screen.width * 0.06f : 0f);
+            boxOnLeft = her.z > 0f && her.x > edge && her.x < Screen.width * 1.05f;
+            if (boxOnLeft) { box.x = 10f; box.y = Mathf.Min(y + 10f, Screen.height - 130f - box.height); }
+        }
         GUI.color = new Color(0f, 0f, 0f, 0.75f);
         GUI.DrawTexture(box, Texture2D.whiteTexture);
         GUI.color = Color.white;

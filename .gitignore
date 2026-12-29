@@ -9,3 +9,7 @@
 *.png
 *.zip
 *.mov
+
+# The Advisor character is free to share (MIT license)
+!Unity/Resources/Advisor/*.jpg
+!Unity/Resources/Advisor/*.png
