@@ -97,6 +97,8 @@ Hold **RB** on the controller (or **V**), talk, and let go. Try "What's the wors
 
 1. `Listener.cs` records from the Mac's own mic. The AirPods mic would make AirPods sound worse.
 2. [yap](https://github.com/finnvoor/yap) turns it into text on the Mac, for free. Set up once: `brew install yap`
+   - **"I only heard silence"?** On macOS, Unity may never ask for the microphone, so it isn't in System Settings > Privacy & Security > Microphone. Fix: quit Unity and start it from Terminal, which already has microphone access (keep that window open):
+     `/Applications/Unity/Hub/Editor/6000.0.85f2/Unity.app/Contents/MacOS/Unity -projectPath ~/code/ControllerTest`
 3. `AdvisorAgent.cs` gives Claude your words, the item list and a picture of what you see.
 4. She does it with a tool, or just answers. She remembers the conversation.
 
