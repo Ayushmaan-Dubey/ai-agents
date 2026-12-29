@@ -1,0 +1,11 @@
+.DS_Store
+# Keys and private room files. Never commit them.
+*key*
+*.env
+*.obj
+*.ply
+*.jpg
+*.jpeg
+*.png
+*.zip
+*.mov
