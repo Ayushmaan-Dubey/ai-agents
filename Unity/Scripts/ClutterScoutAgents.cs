@@ -135,6 +135,7 @@ public partial class ClutterScout
         };
 
         brain.name = "Scout";
+        brain.onThinking = () => { status = "Scout is thinking..."; if (crew != null) crew.Think(true, "Thinking...", 40f); };
         yield return brain.Run(key, ScoutJob, new List<string> { AgentBrain.Words(map.ToString()) }, tools, Act);
 
         IEnumerator Act(AgentBrain.Call call, AgentBrain.Result result)
@@ -320,6 +321,7 @@ public partial class ClutterScout
         };
 
         brain.name = "Skeptic";
+        brain.onThinking = () => { status = "Skeptic is thinking..."; if (crew != null) crew.Think(false, "Thinking...", 40f); };
         yield return brain.Run(key, SkepticJob, start, tools, Act);
 
         IEnumerator Act(AgentBrain.Call call, AgentBrain.Result result)

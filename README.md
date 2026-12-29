@@ -147,7 +147,11 @@ The rest stays the same.
 | 2 | 11 | 2 |
 | 3 | 17 | 2 |
 
-Known mistake: it sometimes keeps a "cloth" that is really a torn desk edge.
+**With tool calling (Dec 29):** the Scout marked 9 things and the Skeptic threw out 1. The
+one it threw out was the fake "dark cloth", which the older way kept getting wrong. It took
+about 80 seconds instead of about 30, and cost about $0.15. That's one run, so it needs more.
+
+Known mistake of the older way: it sometimes keeps a "cloth" that is really a torn desk edge.
 Answers change a little between runs. We haven't measured accuracy yet.
 
 ## Keep it safe

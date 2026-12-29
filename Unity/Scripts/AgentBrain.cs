@@ -30,6 +30,7 @@ public class AgentBrain
     public string effort = "low";          // low = faster. medium = more careful
     public int maxTurns = 14;              // never loops forever
     public string name = "Agent";
+    public Action onThinking;
 
     public bool Finished { get; private set; }
     public bool Failed { get; private set; }
@@ -60,6 +61,7 @@ public class AgentBrain
         {
             Turns++;
             string reply = null;
+            if (Turns > 1 && onThinking != null) onThinking(); // CHANGED: shows people it's deciding, not stuck
             yield return Send(key, front, r => reply = r);
             if (reply == null) { Failed = true; yield break; }
 

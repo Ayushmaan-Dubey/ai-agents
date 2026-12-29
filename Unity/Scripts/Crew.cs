@@ -108,6 +108,7 @@ public class Crew : MonoBehaviour
     public void ScoutDone()
     {
         scoutBusy = false;
+        Think(true, "");
         nextLook = 0f;
         if (finder != null) finder.pointAt = finder.lookAt = null;
     }
@@ -127,10 +128,10 @@ public class Crew : MonoBehaviour
     // ---------------- actions the AI asks for ----------------
 
     // CHANGED: new. Shows what an agent is thinking above its head.
-    public void Think(bool isScout, string words)
+    public void Think(bool isScout, string words, float seconds = 7f)
     {
         AdvisorBody body = isScout ? finder : checker;
-        if (body != null && body.Ready) body.Think(words);
+        if (body != null && body.Ready) body.Think(words, seconds);
     }
 
     public IEnumerator SkepticLooks(Vector3 eye, Vector3 target)
@@ -180,6 +181,7 @@ public class Crew : MonoBehaviour
 
     public void SkepticDone()
     {
+        Think(false, "");
         checkerBusy = false;
         nextLook = 0f;
         if (checker != null) checker.pointAt = checker.lookAt = null;

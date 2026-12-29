@@ -26,7 +26,7 @@ public class AdvisorBody : MonoBehaviour
     Color nameColor;
     string thought = "";
     float thoughtUntil;
-    public void Think(string words) { thought = words; thoughtUntil = Time.time + 7f; } // CHANGED: what the AI is thinking
+    public void Think(string words, float seconds = 7f) { thought = words; thoughtUntil = Time.time + seconds; } // CHANGED: what the AI is thinking
 
     const float Cell = 0.15f, Reach = 4f;  // the walking map: small squares, 4 metres each way
 
@@ -512,7 +512,8 @@ public class AdvisorBody : MonoBehaviour
         GUI.color = nameColor;
         GUI.Label(new Rect(p.x - 80f, Screen.height - p.y - 14f, 160f, 28f), who, style);
         GUI.color = Color.white;
-        if (Time.time < thoughtUntil)
+        // CHANGED: only when the head is really on screen, so it doesn't cover the text in the corner
+        if (Time.time < thoughtUntil && thought.Length > 0 && p.x > 0f && p.x < Screen.width)
         {
             var words = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             float tall = words.CalcHeight(new GUIContent(thought), 230f) + 10f;

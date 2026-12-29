@@ -25,7 +25,7 @@ public class Advisor : MonoBehaviour
     // CHANGED: she has a human body now. The ball is only used if the body is missing, and for the sound test.
     AdvisorBody body;
     Vector3 stoodFor;      // where you were when she last picked a spot
-    float turnedAwaySince, pointUntil;
+    float turnedAwaySince, pointUntil, nextAside;
     ClutterScout.Finding placedFor;
     Transform orb;
     readonly Dictionary<string, AudioClip> ready = new Dictionary<string, AudioClip>();
@@ -388,7 +388,26 @@ public class Advisor : MonoBehaviour
     {
         Transform eyes = Camera.main.transform;
         bool pickSpot = false;
-        if (Time.time < quietUntil) { } // CHANGED: finishes her nod before walking off
+        // CHANGED: steps aside while the others work, so she doesn't block your view of them
+        bool working = scout.CurrentPhase == ClutterScout.Phase.Scouting || scout.CurrentPhase == ClutterScout.Phase.Checking;
+        if (working)
+        {
+            if (Time.time > nextAside && !body.Walking)
+            {
+                nextAside = Time.time + 2f;
+                var things = new List<Vector3> { eyes.position + eyes.forward * 3f };
+                Vector3 here = body.transform.position; here.y = 0f;
+                Vector3 you = eyes.position; you.y = 0f;
+                if (AdvisorBody.InTheWay(here, you, things) > 0.3f || Vector3.Distance(here, you) < 0.8f)
+                {
+                    Vector3 place = body.QuietPlace(you, things);
+                    if (Vector3.Distance(place, here) > 0.4f) body.WalkTo(place);
+                }
+            }
+            stoodFor = eyes.position;
+            turnedAwaySince = Time.time;
+        }
+        else if (Time.time < quietUntil) { } // CHANGED: finishes her nod before walking off
         else if (target != placedFor)
         {
             placedFor = target;
