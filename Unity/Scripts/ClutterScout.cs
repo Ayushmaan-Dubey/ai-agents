@@ -198,6 +198,9 @@ public class ClutterScout : MonoBehaviour
 
     void Start()
     {
+        // CHANGED: pressing both sticks opened Unity's "Display Stats" panel over the view. This turns it off.
+        UnityEngine.Rendering.DebugManager.instance.enableRuntimeUI = false;
+
         if (useBodies)
         {
             crew = new GameObject("Crew").AddComponent<Crew>();

@@ -233,7 +233,10 @@ public class Advisor : MonoBehaviour
 
     static string Question(ClutterScout.Finding f)
     {
-        return Capital(f.name) + ". " + FirstSentence(f.why) + " Should it go on the clean-up list?";
+        // CHANGED: long explanations stay in the info box. She only says short ones out loud.
+        string why = FirstSentence(f.why);
+        if (why.Length > 80) why = "";
+        return Capital(f.name) + ". " + (why.Length > 0 ? why + " " : "") + "Should it go on the clean-up list?";
     }
 
     // "a bit to your left, on the floor: black cable."

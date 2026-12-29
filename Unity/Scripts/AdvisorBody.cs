@@ -297,8 +297,10 @@ public class AdvisorBody : MonoBehaviour
         foreach (Vector3 thing in things)
         {
             Vector3 toThing = Flat(thing - you), toP = Flat(p - you);
-            if (toP.magnitude > toThing.magnitude + 0.2f) continue; // behind it
             float angle = Vector3.Angle(toP, toThing);
+            // CHANGED: someone close by fills your view, even a bit off to the side
+            if (angle < 50f && toP.magnitude < 1.9f) sum += (1.9f - toP.magnitude) * (50f - angle) * 0.05f / things.Count;
+            if (toP.magnitude > toThing.magnitude + 0.2f) continue; // behind it
             if (angle < 20f) sum += (20f - angle) * 0.1f;
         }
         return sum;
