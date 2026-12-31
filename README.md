@@ -4,7 +4,7 @@ Two AI agents look through a real 3D-scanned room and mark what's messy. A
 talking Advisor walks you through what they found, out loud.
 You confirm each find by **nodding yes** or **shaking your head no**.
 
-1. **Scout** (yellow vest) walks around, takes up to 8 pictures with a phone, and asks
+1. **Scout** (yellow vest) walks around, takes up to 10 pictures with a phone, and asks
    Claude what's out of place. Yellow lines show what each picture covers.
 2. **Plain code** draws a line from each find into the 3D room. No real spot, no marker.
 3. **Skeptic** (white coat) checks new close-ups from other angles and throws out
@@ -19,7 +19,7 @@ it was really the open back of an office chair, distorted by the scan.
 
 ## You need first
 - A scanned room in Unity: [room-scan](https://github.com/Ayushmaan-Dubey/room-scan)
-- AirPods head tracking: [AyushHeadTracker-](https://github.com/Ayushmaan-Dubey/AyushHeadTracker-)
+- AirPods head tracking: [head-tracking-with-airpods](https://github.com/Ayushmaan-Dubey/head-tracking-with-airpods)
 - An Xbox controller (or use the keyboard)
 - A Claude API key with a little credit, from platform.claude.com
 
@@ -49,7 +49,15 @@ it was really the open back of an office chair, distorted by the scan.
 | Lips earlier or later | | [ or ] |
 | Talk to the Advisor | Hold RB | Hold V |
 | Walk | Left stick | WASD |
+| Smooth head on or off | | P |
 | Face straight ahead | Y | R |
+
+## See it on a phone headset
+[headset-without-airpods](https://github.com/Ayushmaan-Dubey/headset-without-airpods) puts you in the
+room with the agents. The Mac still runs everything in this project. `PhoneBridge.cs` tells the phone
+how each agent is standing about 30 times a second, and the phone tells the Mac where your head is and
+which buttons you press. `RoomWire.cs` is how they talk, and must be the same in both projects.
+It turns on by itself once the phone app has been built. The Claude key never leaves the Mac.
 
 ## Marker colors
 | Color | Meaning |

@@ -202,13 +202,18 @@ public partial class Advisor
     }
 
     // Shows when she's listening and what she heard.
-    void ChatText()
+    string ChatLine() // CHANGED: its own function, because the phone shows it too
     {
-        string line = ears == null ? ""
+        return ears == null ? ""
                     : ears.Now == Listener.State.Starting ? "Getting the mic ready..."
                     : ears.Now == Listener.State.Listening ? "Listening. Let go when you're done."
                     : ears.Now == Listener.State.Writing ? (ears.Problem.Length == 0 ? "Writing down what you said..." : ears.Problem)
                     : Time.time < youSaidUntil ? youSaid : "";
+    }
+
+    void ChatText()
+    {
+        string line = ChatLine();
         if (line.Length == 0) return;
         var words = new GUIStyle(GUI.skin.label) { fontSize = 22, wordWrap = true, alignment = TextAnchor.MiddleCenter };
         float w = Screen.width * 0.5f;

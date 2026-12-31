@@ -22,6 +22,13 @@ public class AdvisorBody : MonoBehaviour
     public Transform RightHand { get { return handR; } }
     public Vector3 Goal { get { return path.Count > 0 ? path[path.Count - 1] : Flat(transform.position); } }
     static readonly List<AdvisorBody> everyone = new List<AdvisorBody>(); // so they don't stand inside each other
+    // CHANGED: new. What the phone needs to draw the same person. See PhoneBridge.cs.
+    public static List<AdvisorBody> Everyone { get { return everyone; } }
+    public string Who { get { return who; } }
+    public Transform Model { get { return model; } }
+    public Transform[] Bones { get; private set; }
+    public SkinnedMeshRenderer Skin { get { return skin; } }
+    public string Thinking { get { return Time.time < thoughtUntil ? thought : ""; } }
     string who;
     Color nameColor;
     string thought = "";
@@ -90,6 +97,10 @@ public class AdvisorBody : MonoBehaviour
         scout.HideInPictures(skin); // she must never show up in the agents' photos
         foreach (AdvisorBody other in everyone) if (other.open != null) { open = other.open; size = other.size; } // same room, same map
         if (open == null) MakeMap();
+        // CHANGED: every bone under the model, in a fixed order
+        var bones = new List<Transform>();
+        foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) if (t != model) bones.Add(t);
+        Bones = bones.ToArray();
         everyone.Add(this);
         Play("Idle");
         Ready = true;

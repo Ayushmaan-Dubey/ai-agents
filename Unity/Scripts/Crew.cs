@@ -59,6 +59,21 @@ public class Crew : MonoBehaviour
         return body;
     }
 
+    // CHANGED: new. Tells the phone about the Scout's phone and the lines that show what a picture covers.
+    public void Fill(RoomFrame f)
+    {
+        f.hasPhone = phone != null && phone.gameObject.activeSelf;
+        if (f.hasPhone) PhoneBridge.Put(f.phone, 0, phone.position, phone.rotation);
+        if (view == null || !view.enabled) return;
+        f.line = new float[view.positionCount * 3];
+        for (int i = 0; i < view.positionCount; i++)
+        {
+            Vector3 p = view.GetPosition(i);
+            f.line[i * 3] = p.x; f.line[i * 3 + 1] = p.y; f.line[i * 3 + 2] = p.z;
+        }
+        f.lineColor = PhoneBridge.Bytes(view.material.GetColor("_BaseColor"));
+    }
+
     static Vector3 You { get { return Camera.main.transform.position; } }
 
     // The things you may want to look at.

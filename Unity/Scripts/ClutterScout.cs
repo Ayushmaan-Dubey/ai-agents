@@ -936,6 +936,25 @@ public partial class ClutterScout : MonoBehaviour
         return best;
     }
 
+    // CHANGED: new. The markers and words for the phone. See PhoneBridge.cs.
+    public void Fill(RoomScene s)
+    {
+        foreach (Finding f in findings)
+        {
+            Vector3 p = f.marker.transform.position;
+            byte[] c = PhoneBridge.Bytes(f.marker.GetComponent<Renderer>().material.GetColor("_BaseColor"));
+            s.markers.Add(new RoomMarker { id = f.number, name = f.name, x = p.x, y = p.y, z = p.z, r = c[0], g = c[1], b = c[2], asked = f == lookedAt });
+        }
+        if (busy || scoutFound == 0) s.status = status;
+        if (HeadCanAnswer() && lookedAt != null)
+        {
+            s.question = lookedAt.name + ": is this clutter?";
+            s.swings = Mathf.Min(nods.Progress, nods.swingsNeeded);
+            s.swingsNeeded = nods.swingsNeeded;
+        }
+        if (Time.time < bigUntil) { s.big = bigText; s.bigColor = PhoneBridge.Bytes(bigColor); }
+    }
+
     void OnGUI()
     {
         Camera cam = Camera.main;

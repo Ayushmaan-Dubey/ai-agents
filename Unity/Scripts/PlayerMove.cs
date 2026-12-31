@@ -32,8 +32,27 @@ public class PlayerMove : MonoBehaviour
     public bool invertPitch = true;     // nodding up/down
     public bool invertRoll = false;     // tilting ear to shoulder
 
+    // CHANGED: new. Predicts your head turn instead of smoothing it, which gets rid of most of the lag.
+    // Press P while playing to switch between this and the old feel.
+    [Header("Smooth head (P switches it)")]
+    public bool smoothHead = true;
+    public float guessAhead = 0.015f;   // seconds, for the Mac's own screen
+
     [Header("Test scene")]
     public bool buildTestScene = true;  // spawns a floor and some boxes so you can see movement
+
+    // CHANGED: new. The phone app moves you when it's connected. See PhoneBridge.cs.
+    float drivenUntil = -1f;
+    Vector3 drivenPlace;
+    Quaternion drivenTurn = Quaternion.identity;
+    public void Drive(Vector3 place, Quaternion turn, float headYaw, float headPitch)
+    {
+        if (Time.unscaledTime > drivenUntil) transform.SetPositionAndRotation(place, turn); // just joined
+        drivenPlace = place; drivenTurn = turn;
+        yaw = headYaw; pitch = headPitch;
+        HeadLive = true;
+        drivenUntil = Time.unscaledTime + 1f;
+    }
 
     // Shared with the network thread.
     private readonly object lockObj = new object();
@@ -45,7 +64,11 @@ public class PlayerMove : MonoBehaviour
     private Thread listenThread;
     private volatile bool running;
 
-    private float yawOffset = 0f;       // set by recenter
+    private volatile float yawOffset = 0f; // set by recenter. CHANGED: the network thread reads it too now
+    // CHANGED: new. Works out how your head is turning, for the smooth mode and the phone.
+    private readonly HeadPredictor predictor = new HeadPredictor();
+    private static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    public event Action NewHeadAngle;   // CHANGED: new. Called from the network thread for every AirPods angle
     private bool needsFirstRecenter = true;
     private float yaw, pitch, roll;     // Unity-space angles, for display
 
@@ -101,6 +124,16 @@ public class PlayerMove : MonoBehaviour
                     packetsReceived++;
                     lastPacketTime = DateTime.UtcNow;
                 }
+                // CHANGED: new. Also feeds the predictor, using the same angles as before.
+                // If anything in here ever fails, the normal tracking above keeps going.
+                try
+                {
+                    AppleEuler(q, out float aYaw, out float aPitch, out float aRoll);
+                    predictor.Add(HeadPredictor.FromAngles(invertPitch ? -aPitch : aPitch, invertYaw ? -aYaw : aYaw,
+                                                           invertRoll ? -aRoll : aRoll), clock.Elapsed.TotalSeconds);
+                    NewHeadAngle?.Invoke();
+                }
+                catch (Exception e) { Debug.LogWarning("Smooth head: " + e.Message); }
             }
             catch (SocketException) { /* socket closed when Play stops */ }
             catch (ObjectDisposedException) { break; }
@@ -122,6 +155,13 @@ public class PlayerMove : MonoBehaviour
 
     void Update()
     {
+        // CHANGED: new. The phone is in charge, so the AirPods and the stick don't move you here.
+        if (Time.unscaledTime < drivenUntil)
+        {
+            float ease = 1f - Mathf.Exp(-30f * Time.unscaledDeltaTime);
+            transform.SetPositionAndRotation(Vector3.Lerp(transform.position, drivenPlace, ease), Quaternion.Slerp(transform.rotation, drivenTurn, ease));
+            return;
+        }
         var pad = Gamepad.current;
         var keys = Keyboard.current;
 
@@ -170,8 +210,23 @@ public class PlayerMove : MonoBehaviour
             needsFirstRecenter = true; // recenter again when AirPods come back
         }
 
-        transform.rotation = Quaternion.Slerp(transform.rotation, target,
-                                              1f - Mathf.Exp(-smoothing * Time.deltaTime));
+        // CHANGED: P switches between the new smooth head and the old way. The old way is exactly as it was.
+        if (keys != null && keys.pKey.wasPressedThisFrame)
+        {
+            smoothHead = !smoothHead;
+            Debug.Log("Smooth head is " + (smoothHead ? "ON (new)" : "OFF (old way)") + ".");
+        }
+        if (airpodsLive && smoothHead && HeadNow(out double[] turn, out double[] spin, out double age))
+        {
+            float dt = Mathf.Min(Time.deltaTime, 0.1f);
+            double[] aim = HeadPredictor.Carry(turn, spin, Math.Min(HeadPredictor.LongestGuess, age + guessAhead));
+            // Keep turning at the head's own speed, then ease out the small leftover error.
+            double[] moved = HeadPredictor.Carry(FromUnity(transform.rotation), spin, dt);
+            transform.rotation = Quaternion.Slerp(ToUnity(moved), ToUnity(aim), 1f - Mathf.Exp(-55f * dt));
+        }
+        else
+            transform.rotation = Quaternion.Slerp(transform.rotation, target,
+                                                  1f - Mathf.Exp(-smoothing * Time.deltaTime));
 
         // --- walk with the left stick, in the direction the head faces ---
         Vector2 move = pad != null ? pad.leftStick.ReadValue() : Vector2.zero;
@@ -229,6 +284,21 @@ public class PlayerMove : MonoBehaviour
         return Physics.CheckCapsule(low, high, bodyRadius);
     }
 
+    // CHANGED: new. The newest head turn after recentering, how fast it's turning, and how old it is in seconds.
+    // Safe to call from any thread.
+    public bool HeadNow(out double[] turn, out double[] spin, out double age)
+    {
+        bool ok = predictor.Newest(clock.Elapsed.TotalSeconds, out turn, out spin, out age) && age < 0.5;
+        double[] center = HeadPredictor.FromAngles(0, -yawOffset, 0);
+        turn = HeadPredictor.Multiply(center, turn);
+        double a = -yawOffset * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+        spin = new[] { c * spin[0] + s * spin[2], spin[1], c * spin[2] - s * spin[0] };
+        return ok;
+    }
+
+    public static Quaternion ToUnity(double[] q) { return new Quaternion((float)q[0], (float)q[1], (float)q[2], (float)q[3]); }
+    public static double[] FromUnity(Quaternion q) { return new double[] { q.x, q.y, q.z, q.w }; }
+
     // Apple's attitude Euler angles from its quaternion (degrees).
     // Apple builds rotation as yaw (Z) * pitch (X) * roll (Y).
     static void AppleEuler(Quaternion q, out float yawDeg, out float pitchDeg, out float rollDeg)
@@ -251,13 +321,18 @@ public class PlayerMove : MonoBehaviour
             live = packetsReceived;
             airpodsLive = (DateTime.UtcNow - lastPacketTime).TotalSeconds < 0.5;
         }
+        if (Time.unscaledTime < drivenUntil) // CHANGED: new
+        {
+            GUI.Label(new Rect(10, Screen.height - 34, 500, 30), "Your phone is in the room. This is what you see.");
+            return;
+        }
         GUI.skin.label.fontSize = 20;
         GUILayout.BeginArea(new Rect(10, Screen.height - 150, Screen.width - 20, 150));
         GUILayout.Label("AirPods: " + (airpodsLive ? "LIVE" : "no data (arrow keys look)") +
                         "   packets: " + live);
         GUILayout.Label(string.Format("yaw {0,6:0}   pitch {1,6:0}   roll {2,6:0}", yaw, pitch, roll));
         GUILayout.Label("Gamepad: " + (Gamepad.current != null ? Gamepad.current.displayName : "none (WASD)"));
-        GUILayout.Label("Left stick / WASD = walk    Y / R = recenter");
+        GUILayout.Label("Left stick / WASD = walk    Y / R = recenter    P = smooth head " + (smoothHead ? "ON" : "OFF"));
         GUILayout.EndArea();
     }
 

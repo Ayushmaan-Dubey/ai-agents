@@ -461,6 +461,7 @@ public partial class Advisor : MonoBehaviour
         if (speaker.isPlaying) mouthTime = speaker.timeSamples / (float)speaker.clip.frequency;
         else mouthTime += Time.deltaTime; // the last bit of sound is still on its way to your ears
         float now = mouthTime - voiceDelay + 0.03f; // real lips move a touch before the sound
+        if (PhoneBridge.Watching) now += PhoneBridge.PhoneBehind; // CHANGED: the phone shows her a bit late, so her lips start early
         body.mouthOpen = mouth == null ? 0f : MouthTrack.At(mouth.open, now);
         body.mouthWide = mouth == null ? 0f : MouthTrack.At(mouth.wide, now);
         body.mouthRound = mouth == null ? 0f : MouthTrack.At(mouth.round, now);
@@ -495,6 +496,14 @@ public partial class Advisor : MonoBehaviour
         float loud = Loudness();
         float size = 0.14f + Mathf.Min(loud * 0.4f, 0.06f);
         orb.localScale = Vector3.Lerp(orb.localScale, Vector3.one * size, 12f * Time.deltaTime);
+    }
+
+    // CHANGED: new. What she's saying, for the phone.
+    public void Fill(RoomScene s)
+    {
+        s.chat = ChatLine();
+        s.listening = ears != null && ears.Now == Listener.State.Listening;
+        if (Talking) s.subtitle = subtitle;
     }
 
     void OnGUI()
