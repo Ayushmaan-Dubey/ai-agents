@@ -9,11 +9,16 @@ using UnityEngine.InputSystem;
 // The Advisor stays with you and is the only agent that talks to you.
 // It tells you what the team is doing, flies to each find, and asks you about it out loud.
 // Its voice comes from where it is, so you hear it on your left or right.
-// It uses the Mac's built-in voice, so it's free. Press M to mute.
+// CHANGED: it has a natural voice (Kokoro) that runs on the Mac, so it's free. Set it up with voice/setup.sh.
+// The Mac's built-in voice is the backup. Press M to mute.
 // Press T to test the sound: it goes to your left and says "left", then to your right and says "right".
 // The Clutter Scout adds it for you. You don't need to put it in the scene.
 public partial class Advisor : MonoBehaviour
 {
+    // CHANGED: new. Others to try: af_bella, af_nicole, bf_emma (British)
+    public string naturalVoice = "af_heart";
+    public float naturalSpeed = 1.05f;
+    [Header("Backup voice")]
     public string voice = "";          // empty = your Mac's own voice. Terminal: say -v '?' lists the others
     public int wordsPerMinute = 190;
     public float remindAfterSeconds = 12f;
@@ -21,6 +26,8 @@ public partial class Advisor : MonoBehaviour
 
     [HideInInspector] public ClutterScout scout;
 
+    NaturalVoice natural;
+    readonly Dictionary<string, int> orders = new Dictionary<string, int>(); // sentences the natural voice is making
     AudioSource speaker;
     // CHANGED: she has a human body now. The ball is only used if the body is missing, and for the sound test.
     AdvisorBody body;
@@ -58,6 +65,12 @@ public partial class Advisor : MonoBehaviour
         look.material.SetColor("_BaseColor", new Color(0.75f, 0.55f, 1f));
         scout.HideInPictures(look);
 
+        // CHANGED: new
+        natural = new NaturalVoice(Path.Combine(NaturalVoice.Folder, "env/bin/python"), Path.Combine(NaturalVoice.Folder, "speak.py"),
+                                   naturalVoice, naturalSpeed);
+        if (natural.Working) StartCoroutine(VoiceReport());
+        else UnityEngine.Debug.Log("Advisor: the natural voice is " + natural.Problem + ", so she uses the Mac's voice.");
+
         speaker = gameObject.AddComponent<AudioSource>();
         speaker.playOnAwake = false;
         speaker.spatialBlend = 1f; // the sound comes from the orb's spot
@@ -86,7 +99,25 @@ public partial class Advisor : MonoBehaviour
     void OnDestroy()
     {
         if (scout != null) scout.OnAnswer -= Answered;
+        if (natural != null) natural.Stop(); // CHANGED: new
     }
+
+    // CHANGED: new. Shows in the Console how fast the voice is.
+    IEnumerator VoiceReport()
+    {
+        float began = Time.realtimeSinceStartup;
+        while (natural.Working && !natural.Loaded) yield return null;
+        if (!natural.Working) yield break;
+        UnityEngine.Debug.Log("Advisor: her voice took " + (Time.realtimeSinceStartup - began).ToString("0.0") + " seconds to load.");
+        foreach (string s in Yeses) Prepare(s); // these come right after a nod, so have them ready
+        foreach (string s in Nos) Prepare(s);
+        while (natural.Slowness == 0) yield return null;
+        yield return new WaitForSeconds(20f);
+        UnityEngine.Debug.Log("Advisor: it takes her " + natural.Slowness.ToString("0.00") + " seconds to make 1 second of speech.");
+    }
+
+    static readonly string[] Yeses = { "Got it.", "Okay, on the list.", "Yep, adding that.", "Sure thing." };
+    static readonly string[] Nos = { "No problem, we'll leave it.", "Okay, skipping that one.", "Fair enough.", "Alright, it stays." };
 
     void Update()
     {
@@ -161,7 +192,7 @@ public partial class Advisor : MonoBehaviour
                 Tell("Ooh, the Scout found something. Let's see what the Skeptic thinks.");
             else if (lastPhase == ClutterScout.Phase.Ready)
             {
-                foreach (var f in scout.Unanswered()) Prepare(Question(f));
+                foreach (var f in scout.Unanswered()) PrepareAll(Question(f));
                 Tell(scout.MissionResult);
             }
             return;
@@ -174,7 +205,7 @@ public partial class Advisor : MonoBehaviour
         else if (lastPhase == ClutterScout.Phase.Ready)
         {
             var left = scout.Unanswered();
-            foreach (var f in left) Prepare(Question(f)); // get the questions ready so they start right away
+            foreach (var f in left) PrepareAll(Question(f)); // get the questions ready so they start right away
             string line = "Okay, they're done. ";
             if (scout.ScoutFound == 0) line = "Honestly, this room looks pretty tidy.";
             else if (scout.ThrownOut > 0)
@@ -225,8 +256,7 @@ public partial class Advisor : MonoBehaviour
     void Answered(ClutterScout.Finding f, bool yes)
     {
         if (scout.CurrentPhase != ClutterScout.Phase.Ready) return;
-        string line = yes ? Pick("Got it.", "Okay, on the list.", "Yep, adding that.", "Sure thing.")
-                          : Pick("No problem, we'll leave it.", "Okay, skipping that one.", "Fair enough.", "Alright, it stays.");
+        string line = Pick(yes ? Yeses : Nos);
         if (body.Ready) body.Gesture(yes ? "Yes" : "No"); // CHANGED: she nods or shakes back
 
         quietUntil = Time.time + 1.2f;
@@ -321,33 +351,91 @@ public partial class Advisor : MonoBehaviour
         StartCoroutine(Speak(line, lineNumber));
     }
 
+    // CHANGED: says it sentence by sentence, so she starts talking while the rest is still being made.
     IEnumerator Speak(string line, int number)
     {
-        Prepare(line);
-        float giveUp = Time.time + 10f;
-        while (!ready.ContainsKey(line) && Time.time < giveUp && number == lineNumber) yield return null;
-        if (number != lineNumber) yield break; // something newer to say
+        List<string> parts = NaturalVoice.Sentences(line, s => ready.ContainsKey(s));
+        var urgent = new List<int>();
+        foreach (string part in parts)
+        {
+            Prepare(part);
+            if (!ready.ContainsKey(part) && orders.TryGetValue(part, out int id)) urgent.Add(id);
+        }
+        if (urgent.Count > 0 && natural.Working) natural.Hurry(urgent);
+
+        foreach (string part in parts)
+        {
+            waitingForSound = true;
+            float giveUp = Time.time + 15f;
+            while (!ready.ContainsKey(part) && Time.time < giveUp && number == lineNumber && !muted) yield return null;
+            if (number != lineNumber) yield break; // something newer to say
+            if (muted) break;
+            if (!ready.TryGetValue(part, out AudioClip clip) || clip == null) continue;
+            speaker.clip = clip;
+            speaker.Play();
+            waitingForSound = false;
+            mouths.TryGetValue(part, out mouth);
+            mouthTime = 0f;
+            subtitleUntil = Time.time + clip.length + 0.3f;
+            while (speaker.isPlaying && number == lineNumber) yield return null;
+            if (number != lineNumber) yield break;
+        }
         waitingForSound = false;
-        if (muted || !ready.TryGetValue(line, out AudioClip clip) || clip == null) yield break;
-        speaker.clip = clip;
-        speaker.Play();
-        mouths.TryGetValue(line, out mouth);
-        mouthTime = 0f;
-        subtitleUntil = Time.time + clip.length + 0.3f;
     }
+
+    // CHANGED: gets a line ready before she needs it, one sentence at a time.
+    void PrepareAll(string line) { foreach (string part in NaturalVoice.Sentences(line, s => ready.ContainsKey(s))) Prepare(part); }
 
     void Prepare(string line)
     {
         if (muted || ready.ContainsKey(line) || !making.Add(line)) return;
-        StartCoroutine(MakeSound(line));
+        string path = Path.Combine(Application.temporaryCachePath, "advisor-" + Guid.NewGuid().ToString("N") + ".wav");
+        if (natural.Working) orders[line] = natural.Make(line, path);
+        StartCoroutine(MakeSound(line, path));
     }
 
-    // Asks the Mac to read the line into a sound file, then loads it.
-    IEnumerator MakeSound(string line)
+    // Turns a sentence into a sound file, then loads it.
+    IEnumerator MakeSound(string line, string path)
     {
-        while (makingNow >= 3 && line != subtitle) yield return null; // the line being said now goes first
+        // CHANGED: new. The natural voice comes first.
+        bool made = false;
+        if (orders.TryGetValue(line, out int order))
+        {
+            float tooLong = Time.time + 60f; // questions made ahead of time can wait in line for a while
+            while (natural.Working && !natural.Finished(order, out made) && Time.time < tooLong) yield return null;
+            natural.Finished(order, out made);
+            if (!made) UnityEngine.Debug.LogWarning("The natural voice had a problem (" + natural.Problem + "), so this line uses the Mac's voice.");
+        }
+        if (!made) yield return MacVoice(line, path);
+
+        AudioClip clip = null;
+        System.Threading.Tasks.Task<MouthTrack> lips = null;
+        try
+        {
+            if (File.Exists(path))
+            {
+                float[] sound = Wav.Read(File.ReadAllBytes(path), out int rate);
+                if (sound != null && sound.Length > 0)
+                {
+                    clip = AudioClip.Create("Advisor", sound.Length, 1, rate, false);
+                    clip.SetData(sound, 0);
+                    lips = System.Threading.Tasks.Task.Run(() => MouthTrack.Make(sound, rate)); // CHANGED: works out her lip shapes
+                }
+                File.Delete(path);
+            }
+            if (clip == null) UnityEngine.Debug.LogWarning("The voice made no sound for: " + line);
+        }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("Couldn't load the voice: " + e.Message); }
+        while (lips != null && !lips.IsCompleted) yield return null;
+        if (lips != null && lips.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) mouths[line] = lips.Result;
+        ready[line] = clip;
+    }
+
+    // The backup: the voice that comes with the Mac.
+    IEnumerator MacVoice(string line, string path)
+    {
+        while (makingNow >= 3) yield return null;
         makingNow++;
-        string path = Path.Combine(Application.temporaryCachePath, "advisor-" + Guid.NewGuid().ToString("N") + ".wav");
         Process say = null;
         try
         {
@@ -363,32 +451,9 @@ public partial class Advisor : MonoBehaviour
             say.StandardInput.Close();
         }
         catch (Exception e) { UnityEngine.Debug.LogWarning("The Mac voice didn't start: " + e.Message); }
-
         float giveUp = Time.time + 10f;
         while (say != null && !say.HasExited && Time.time < giveUp) yield return null;
-
-        AudioClip clip = null;
-        System.Threading.Tasks.Task<MouthTrack> lips = null;
-        try
-        {
-            if (say != null && !say.HasExited) say.Kill();
-            if (File.Exists(path))
-            {
-                float[] sound = Wav.Read(File.ReadAllBytes(path), out int rate);
-                if (sound != null && sound.Length > 0)
-                {
-                    clip = AudioClip.Create("Advisor", sound.Length, 1, rate, false);
-                    clip.SetData(sound, 0);
-                    lips = System.Threading.Tasks.Task.Run(() => MouthTrack.Make(sound, rate)); // CHANGED: works out her lip shapes
-                }
-                File.Delete(path);
-            }
-            if (clip == null) UnityEngine.Debug.LogWarning("The Mac voice made no sound for: " + line);
-        }
-        catch (Exception e) { UnityEngine.Debug.LogWarning("Couldn't load the Mac voice: " + e.Message); }
-        while (lips != null && !lips.IsCompleted) yield return null;
-        if (lips != null && lips.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) mouths[line] = lips.Result;
-        ready[line] = clip;
+        try { if (say != null && !say.HasExited) say.Kill(); } catch { }
         makingNow--;
     }
 

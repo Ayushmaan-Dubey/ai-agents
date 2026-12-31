@@ -11,7 +11,7 @@ You confirm each find by **nodding yes** or **shaking your head no**.
    mistakes. She walks over, points at each one and shakes her head before it disappears.
 4. **Advisor** is a life-size person who walks around the furniture, stands by each
    find, points at it and asks you about it. Her lips match her words, and her voice
-   comes from her mouth. She uses the Mac's free built-in voice, with no AI and no cost.
+   comes from her mouth. She has a natural voice that runs on the Mac, so it's free and works without internet.
 5. **You** have the final say. Nothing counts until you say yes.
 
 Our favorite catch: the Scout reported a "plastic bag". The Skeptic answered that
@@ -35,7 +35,8 @@ it was really the open back of an office chair, distorted by the scan.
    Unity sets up the character by itself. She may be solid blue-green for about
    10 seconds the first time.
 3. In the Mac menu bar: **Tools → Load My Room**, then **Tools → Add Clutter Scout**.
-4. Start the AirPods app, then press Play.
+4. Give her the natural voice: `bash voice/setup.sh`. It downloads about 500 MB once, then says a line so you can hear it.
+5. Start the AirPods app, then press Play.
 
 ## Controls
 | Action | Normal | Backup |
@@ -115,6 +116,14 @@ computers had to talk to each other.
 
 The recording stays on the Mac and is deleted. Your words and the picture go to Claude.
 
+## Her voice
+`voice/speak.py` runs [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a small voice AI, on the Mac. Unity starts it by itself
+(`NaturalVoice.cs`) and she says each line sentence by sentence, so she can start talking before the rest is made.
+If it isn't set up or breaks, she uses the Mac's built-in voice.
+
+- **Other voices:** change **Natural Voice** in `Advisor.cs`. Good ones: `af_heart`, `af_bella`, `af_nicole`, `bf_emma` (British).
+- **What she says:** the Skeptic writes the question for each item, because it saw the item. Her other lines are in `Advisor.cs`.
+
 ## How the bodies work
 `AdvisorBody.cs` is one body script for all three people. `Advisor.cs` runs the Advisor.
 `Crew.cs` runs the Scout and the Skeptic. The Scout's pictures are real: each one is
@@ -162,7 +171,7 @@ The rest stays the same.
       turn Apple's Spatial Audio off in Control Center, then check that head
       tracking still works.
 - [ ] Press **L**. Her lips match the sound on the headphones you'll use that day.
-- [ ] Replace the robotic Mac voice with a natural one. It's annoying to listen to.
+- [ ] The natural voice is set up on the demo Mac. Do it before the event, because hackathon Wi-Fi is slow.
 - [ ] Nod and shake work for someone who has never tried it.
 - [ ] The key works and the account has credit.
 
