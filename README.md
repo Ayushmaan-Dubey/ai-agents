@@ -136,9 +136,11 @@ also walks to each spot she chose to look from.
   where a person fits. She takes the shortest free path, around you and the furniture.
 - **Where she stands:** near the find, not in front of it, and not too close to you.
 - **Pointing and looking:** added on top of the recorded moves. She uses the closer arm.
-- **Lips:** before a line plays, `MouthTrack.cs` studies its sound every 10 milliseconds
-  and picks how open, wide and round her mouth should be.
-- **AirPods delay:** AirPods play sound a little late, so her lips wait 0.2 seconds.
+- **Lips:** the voice knows which sound it makes and when, so `voice/lips.py` turns that into
+  exact lip shapes: "b" shuts her lips, "ah" opens them, "oo" makes them round. Only the backup
+  voice needs guessing from the sound (`MouthTrack.cs`).
+- **AirPods delay:** AirPods play sound a little late, so her lips wait 0.2 seconds. On the Mac's own speakers they
+  barely wait. She notices which one you're using within about 15 seconds.
   Press **L** to check, then **[** or **]** to adjust. It remembers your setting.
 - **Sharing the floor:** they keep about 70 cm apart, and step aside when they block
   something you're deciding on.
@@ -161,7 +163,8 @@ The rest stays the same.
 | An AI that checks a claim tends to agree with it | The Skeptic must describe what it sees before judging. |
 | Two items close together became one | Items in the same picture always count as two. |
 | The question jumped to another marker mid-nod | Lock the question until the nod or shake is over. |
-| Her mouth only followed loudness, so it looked fake | Pick the lip shape from the sound itself, and wait for the AirPods delay. |
+| Her mouth only followed loudness, so it looked fake | Get the exact sounds and their timing from the voice, and wait for the AirPods delay. |
+| Guessing lip shapes from the sound missed 1 in 3 of "p", "b" and "m" | The voice model works out how long each sound lasts but doesn't share it. `lips.py` adds that as an output. Its times run 50 ms late, so we shift them. |
 | She talked about one thing while the screen asked about another | The screen only asks about what she's saying. |
 | A head shake for one question counted for the next one | A new question ignores your head for 1 second, and close markers can't steal it. |
 | One long nod answered twice | Ignore the head for 1.2 seconds after an answer. |

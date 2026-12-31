@@ -16,6 +16,7 @@ public class NaturalVoice
     public volatile bool Working;        // the helper is running (it may still be loading)
     public volatile bool Loaded;
     public volatile string Problem = "";
+    public volatile string Speaker = ""; // "bluetooth" or "other". Empty = not known yet
 
     readonly Process helper;
     readonly object gate = new object();
@@ -52,6 +53,7 @@ public class NaturalVoice
             {
                 string[] part = line.Split('\t');
                 if (part[0] == "ready") Loaded = true;
+                else if (part[0] == "speaker" && part.Length > 1) Speaker = part[1];
                 else if (part.Length > 2 && (part[0] == "done" || part[0] == "failed") && int.TryParse(part[1], out int id))
                     lock (gate)
                     {

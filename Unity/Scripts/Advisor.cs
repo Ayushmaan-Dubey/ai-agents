@@ -23,6 +23,9 @@ public partial class Advisor : MonoBehaviour
     public int wordsPerMinute = 190;
     public float remindAfterSeconds = 12f;
     public float voiceDelay = 0.2f; // CHANGED: AirPods play sound a little late, so her lips wait this long. Tune with [ and ]
+    public float speakerDelay = 0.03f; // CHANGED: new. The same for the Mac's own speakers, which are much faster
+    bool OnSpeakers { get { return natural != null && natural.Speaker == "other"; } }
+    float Delay { get { return OnSpeakers ? speakerDelay : voiceDelay; } }
 
     [HideInInspector] public ClutterScout scout;
 
@@ -90,6 +93,7 @@ public partial class Advisor : MonoBehaviour
             stoodFor = eyes.position;
         }
         voiceDelay = PlayerPrefs.GetFloat("Advisor voice delay", voiceDelay);
+        speakerDelay = PlayerPrefs.GetFloat("Advisor speaker delay", speakerDelay);
         transform.position = HomeSpot();
         scout.OnAnswer += Answered;
         StartListening(); // CHANGED: you can talk to her now
@@ -136,8 +140,10 @@ public partial class Advisor : MonoBehaviour
         }
         if (keys != null && (keys.leftBracketKey.wasPressedThisFrame || keys.rightBracketKey.wasPressedThisFrame))
         {
-            voiceDelay = Mathf.Clamp(voiceDelay + (keys.rightBracketKey.wasPressedThisFrame ? 0.03f : -0.03f), 0f, 0.6f);
-            PlayerPrefs.SetFloat("Advisor voice delay", voiceDelay);
+            // CHANGED: AirPods and speakers each remember their own setting
+            float next = Mathf.Clamp(Delay + (keys.rightBracketKey.wasPressedThisFrame ? 0.03f : -0.03f), -0.1f, 0.6f);
+            if (OnSpeakers) speakerDelay = next; else voiceDelay = next;
+            PlayerPrefs.SetFloat(OnSpeakers ? "Advisor speaker delay" : "Advisor voice delay", next);
             tuneTextUntil = Time.time + 3f;
         }
 
@@ -419,9 +425,12 @@ public partial class Advisor : MonoBehaviour
                 {
                     clip = AudioClip.Create("Advisor", sound.Length, 1, rate, false);
                     clip.SetData(sound, 0);
-                    lips = System.Threading.Tasks.Task.Run(() => MouthTrack.Make(sound, rate)); // CHANGED: works out her lip shapes
+                    // CHANGED: the natural voice sends exact lip shapes. The backup voice has to guess them from the sound.
+                    if (File.Exists(path + ".lips")) mouths[line] = MouthTrack.Load(File.ReadAllBytes(path + ".lips"));
+                    else lips = System.Threading.Tasks.Task.Run(() => MouthTrack.Make(sound, rate));
                 }
                 File.Delete(path);
+                File.Delete(path + ".lips");
             }
             if (clip == null) UnityEngine.Debug.LogWarning("The voice made no sound for: " + line);
         }
@@ -532,7 +541,7 @@ public partial class Advisor : MonoBehaviour
     {
         if (speaker.isPlaying) mouthTime = speaker.timeSamples / (float)speaker.clip.frequency;
         else mouthTime += Time.deltaTime; // the last bit of sound is still on its way to your ears
-        float now = mouthTime - voiceDelay + 0.03f; // real lips move a touch before the sound
+        float now = mouthTime - Delay + 0.03f; // real lips move a touch before the sound
         if (PhoneBridge.Watching) now += PhoneBridge.PhoneBehind; // CHANGED: the phone shows her a bit late, so her lips start early
         body.mouthOpen = mouth == null ? 0f : MouthTrack.At(mouth.open, now);
         body.mouthWide = mouth == null ? 0f : MouthTrack.At(mouth.wide, now);
@@ -582,7 +591,7 @@ public partial class Advisor : MonoBehaviour
     {
         ChatText(); // CHANGED
         if (Time.time < tuneTextUntil)
-            GUI.Label(new Rect(10, Screen.height * 0.5f, 600, 40), "Lip delay: " + voiceDelay.ToString("0.00") + " seconds",
+            GUI.Label(new Rect(10, Screen.height * 0.5f, 600, 40), "Lip delay (" + (OnSpeakers ? "speakers" : "AirPods") + "): " + Delay.ToString("0.00") + " seconds",
                 new GUIStyle(GUI.skin.label) { fontSize = 26 });
         if (!Talking || subtitle.Length == 0) return;
         var words = new GUIStyle(GUI.skin.label) { fontSize = 20, wordWrap = true, alignment = TextAnchor.MiddleCenter };

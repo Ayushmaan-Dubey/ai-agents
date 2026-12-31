@@ -2,12 +2,14 @@
 # Unity starts this once and keeps it running, so the voice is already loaded when she needs it.
 # It reads commands from Unity, one per line, and saves each sentence as a sound file.
 #   make <id> <file> <words>    calm    hurry <id>       (separated by tabs)
-# It answers: ready    done <id> <seconds it took> <seconds of sound>    failed <id> <why>
-import os, sys, threading, time, wave
+# It answers: ready    speaker <bluetooth or other>    done <id> <seconds it took> <seconds of sound>    failed <id> <why>
+import json, os, subprocess, sys, threading, time, wave
 
 import numpy as np
 import onnxruntime
 from kokoro_onnx import Kokoro
+
+import lips
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAUSE = 0.25  # quiet at the end of each sentence, in seconds
@@ -16,12 +18,15 @@ PAUSE = 0.25  # quiet at the end of each sentence, in seconds
 def load():
     how = onnxruntime.SessionOptions()
     how.intra_op_num_threads = max(2, min(6, (os.cpu_count() or 4) // 2))  # leaves room for Unity
-    engine = onnxruntime.InferenceSession(os.path.join(HERE, "kokoro-v1.0.onnx"), how, providers=["CPUExecutionProvider"])
+    engine = onnxruntime.InferenceSession(os.path.join(HERE, "kokoro-timed.onnx"), how, providers=["CPUExecutionProvider"])
     return Kokoro.from_session(engine, os.path.join(HERE, "voices-v1.0.bin"))
 
 
 def make(kokoro, words, path, voice, speed):
-    sound, rate = kokoro.create(words, voice=voice, speed=speed, lang="en-gb" if voice.startswith("b") else "en-us")
+    sound, rate, spoken = kokoro.create_timed(words, voice=voice, speed=speed, lang="en-gb" if voice.startswith("b") else "en-us",
+                                              sentence_pause=0, clause_pause=0)
+    mouth = lips.track([(s.phoneme, s.start, s.end) for s in spoken], len(sound) / rate)
+    with open(path + ".lips", "wb") as f: f.write((mouth * 255).astype(np.uint8).tobytes())  # open, wide, round, every 10 ms
     sound = np.concatenate([sound, np.zeros(int(rate * PAUSE), dtype=np.float32)])
     data = (np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes()
     with wave.open(path + ".part", "wb") as f:
@@ -32,6 +37,24 @@ def make(kokoro, words, path, voice, speed):
 
 def answer(*parts):
     print("\t".join(str(p).replace("\t", " ").replace("\n", " ") for p in parts), flush=True)
+
+
+def watch_speaker():
+    """AirPods play sound late and the Mac's own speakers don't, so her lips need to know which one you're using."""
+    last = ""
+    while True:
+        try:
+            found = json.loads(subprocess.run(["system_profiler", "SPAudioDataType", "-json"], capture_output=True, timeout=15).stdout)
+            now = last
+            for group in found["SPAudioDataType"]:
+                for d in group.get("_items", []):
+                    if d.get("coreaudio_default_audio_output_device") == "spaudio_yes":
+                        now = "bluetooth" if "bluetooth" in d.get("coreaudio_device_transport", "").lower() else "other"
+            if now != last: answer("speaker", now)
+            last = now
+        except Exception:
+            pass
+        time.sleep(15)
 
 
 def main():
@@ -57,6 +80,7 @@ def main():
         os._exit(0)  # Unity stopped
 
     threading.Thread(target=listen, daemon=True).start()
+    threading.Thread(target=watch_speaker, daemon=True).start()
     kokoro = load()
     kokoro.create("Hi.", voice=voice)  # the first one is slow, so get it out of the way
     answer("ready")

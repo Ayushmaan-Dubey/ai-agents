@@ -1,15 +1,2 @@
+__pycache__/
 .DS_Store
-# Keys and private room files. Never commit them.
-*key*
-*.env
-*.obj
-*.ply
-*.jpg
-*.jpeg
-*.png
-*.zip
-*.mov
-
-# The characters are free to share (MIT license)
-!Unity/Resources/*/*.jpg
-!Unity/Resources/*/*.png

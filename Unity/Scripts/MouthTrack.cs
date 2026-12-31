@@ -10,6 +10,21 @@ public class MouthTrack
 
     const int Window = 512;
 
+    // CHANGED: new. The natural voice knows its own sounds, so it sends exact lip shapes. No guessing.
+    public static MouthTrack Load(byte[] shapes)
+    {
+        int count = shapes.Length / 3;
+        var t = new MouthTrack { open = new float[count], wide = new float[count], round = new float[count] };
+        for (int i = 0; i < count; i++)
+        {
+            t.open[i] = shapes[i * 3] / 255f;
+            t.wide[i] = shapes[i * 3 + 1] / 255f;
+            t.round[i] = shapes[i * 3 + 2] / 255f;
+        }
+        return t;
+    }
+
+    // Guesses the lip shapes from the sound alone. Only used for the Mac's backup voice.
     public static MouthTrack Make(float[] sound, int rate)
     {
         int count = Math.Max(1, (int)(sound.Length / (rate * Step)) + 1);
