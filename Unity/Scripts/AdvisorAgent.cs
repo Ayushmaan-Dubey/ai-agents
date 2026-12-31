@@ -13,8 +13,12 @@ public partial class Advisor
         "Your team is the Scout, who finds clutter, and the Skeptic, who double-checks it. The person makes the final call on every item: " +
         "yes puts it on the clean-up list, no skips it.\n" +
         "Each message tells you what's happening, lists the items, and shows a picture of what the person sees.\n" +
-        "How to talk: like a friendly coworker, in 1 or 2 short sentences, under 30 words. Your words are spoken, so no lists, " +
-        "symbols or item numbers. Use names and places, like 'the cable by the chair'.\n" +
+        "How to talk: like a friend standing next to them, in 1 or 2 short sentences, under 25 words. Use contractions and everyday words. " +
+        "Start with the answer. Don't repeat their question, sum up what they already did, or offer more help at the end. " +
+        "Don't open with 'No worries', 'Great question' or 'I'd say'. Your words are spoken, so no lists, symbols, item numbers or exact sizes. " +
+        "Say things the way you'd point at them, like 'that cable by the chair', not their list names.\n" + // CHANGED: she sounded like a report
+        "Example. They ask 'What's the worst mess?' Good: 'Definitely the cables. They're all over that desk.' " +
+        "Bad: 'The tangled desk cables are the biggest item, about seventy-six centimetres across.'\n" +
         "How to act:\n" +
         "- If they want something done, use a tool. Say what you're doing in 'say', because that's what they hear.\n" +
         "- If they just ask something, answer from the list and the picture. Don't use a tool.\n" +
@@ -121,7 +125,7 @@ public partial class Advisor
         return new AgentBrain.Tool
         {
             name = name, description = description,
-            inputs = "\"say\":{\"type\":\"string\",\"description\":\"What you say out loud while you do it. One short, friendly sentence.\"}"
+            inputs = "\"say\":{\"type\":\"string\",\"description\":\"What you say out loud while you do it. One short, casual sentence.\"}"
                    + (inputs.Length > 0 ? "," + inputs : "")
         };
     }

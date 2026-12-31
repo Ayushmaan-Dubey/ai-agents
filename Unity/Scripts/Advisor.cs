@@ -34,7 +34,7 @@ public partial class Advisor : MonoBehaviour
     readonly Dictionary<string, MouthTrack> mouths = new Dictionary<string, MouthTrack>();
     MouthTrack mouth;      // the lip shapes for the line she's saying
     float mouthTime, tuneTextUntil;
-    int makingNow, lineNumber, reminders, praise;
+    int makingNow, lineNumber, reminders;
     string subtitle = "";
     float subtitleUntil, lastTalk, askedSince;
     bool muted, waitingForSound, finished, letItFinish;
@@ -80,7 +80,7 @@ public partial class Advisor : MonoBehaviour
         transform.position = HomeSpot();
         scout.OnAnswer += Answered;
         StartListening(); // CHANGED: you can talk to her now
-        Say("Hi, I'm your advisor. Press X to send the team. Hold the right bumper to talk to me.");
+        Say("Hey! I'm your advisor. Press X and I'll send the team in. If you want to talk to me, just hold the right bumper."); // CHANGED: all her lines sound more like a person
     }
 
     void OnDestroy()
@@ -158,7 +158,7 @@ public partial class Advisor : MonoBehaviour
         if (scout.Mission.Length > 0)
         {
             if (lastPhase == ClutterScout.Phase.Checking && scout.ScoutFound > 0 && scout.MissionResult.Length == 0 && scout.SentScout)
-                Tell("The Scout found something. The Skeptic is checking it.");
+                Tell("Ooh, the Scout found something. Let's see what the Skeptic thinks.");
             else if (lastPhase == ClutterScout.Phase.Ready)
             {
                 foreach (var f in scout.Unanswered()) Prepare(Question(f));
@@ -167,21 +167,22 @@ public partial class Advisor : MonoBehaviour
             return;
         }
         if (lastPhase == ClutterScout.Phase.Scouting && (thinking || replying)) return; // she just told you
-        if (lastPhase == ClutterScout.Phase.Scouting) Say("Okay. The Scout is taking pictures of the room.");
+        if (lastPhase == ClutterScout.Phase.Scouting) Say(Pick("Okay, the Scout's having a look around.", "Alright, the Scout's on it."));
         else if (lastPhase == ClutterScout.Phase.Checking)
-            Say("The Scout found " + Count(scout.ScoutFound, "thing") + ". Now the Skeptic is double-checking.");
+            Say(scout.ScoutFound == 0 ? "Hm, the Scout didn't spot anything."
+                : "The Scout spotted " + Spoken(scout.ScoutFound, "thing") + ". Let's see if the Skeptic agrees.");
         else if (lastPhase == ClutterScout.Phase.Ready)
         {
             var left = scout.Unanswered();
             foreach (var f in left) Prepare(Question(f)); // get the questions ready so they start right away
-            string line = "All done. ";
-            if (scout.ScoutFound == 0) line += "The room looks tidy.";
+            string line = "Okay, they're done. ";
+            if (scout.ScoutFound == 0) line = "Honestly, this room looks pretty tidy.";
             else if (scout.ThrownOut > 0)
-                line += "The Skeptic threw out " + Count(scout.ThrownOut, "mistake") + ". " + scout.FirstMistake; // CHANGED: much shorter
-            else line += "The Skeptic agreed with everything.";
+                line += "The Skeptic crossed off " + SpokenNumber(scout.ThrownOut) + ". " + scout.FirstMistake;
+            else line += "The Skeptic agrees with all of it.";
             if (left.Count > 0)
             {
-                line += " Let's go through them."; // CHANGED: shorter, the first question comes right after
+                line += scout.ThrownOut > 0 ? " Let's go through the rest." : " Let's go through it.";
             }
             else finished = true;
             Say(line);
@@ -211,22 +212,21 @@ public partial class Advisor : MonoBehaviour
         {
             var left = scout.Unanswered();
             if (left.Count == 0) Finish();
-            else { target = Nearest(left); reminders = 0; Say(Where(target)); }
+            else { target = Nearest(left); reminders = 0; Say(Pick("First one's ", "Let's see. This one's ") + Place(target) + "."); }
         }
         else if (asked == null && Time.time - lastTalk > remindAfterSeconds && reminders < 2)
         {
             reminders++;
             spokenFor = null;
-            Say(Where(target));
+            Say(Pick("It's ", "Over here. It's ") + Place(target) + ".");
         }
     }
 
     void Answered(ClutterScout.Finding f, bool yes)
     {
         if (scout.CurrentPhase != ClutterScout.Phase.Ready) return;
-        string[] yeses = { "Got it, added.", "Okay, it's on the list.", "Added." };
-        string[] nos = { "Okay, skipping it.", "No problem, it's gone.", "Skipped." };
-        string line = (yes ? yeses : nos)[praise++ % 3];
+        string line = yes ? Pick("Got it.", "Okay, on the list.", "Yep, adding that.", "Sure thing.")
+                          : Pick("No problem, we'll leave it.", "Okay, skipping that one.", "Fair enough.", "Alright, it stays.");
         if (body.Ready) body.Gesture(yes ? "Yes" : "No"); // CHANGED: she nods or shakes back
 
         quietUntil = Time.time + 1.2f;
@@ -236,26 +236,42 @@ public partial class Advisor : MonoBehaviour
         if (left.Count == 0) { Finish(line + " "); return; }
         target = Nearest(left);
         reminders = 0;
-        Say(line + " Next, " + Where(target));
+        Say(line + " " + Pick("Next one's ", "Now, there's one ", "Okay, this one's ") + Place(target) + ".");
     }
 
     void Finish(string before = "")
     {
         finished = true;
         target = null;
-        Say(before + "That's everything. You have " + Count(scout.ApprovedCount, "thing") + " on your clean-up list.");
+        int n = scout.ApprovedCount;
+        Say(before + (n == 0 ? "And that's it. Nothing to clean up, nice."
+                    : "And that's everything! You've got " + Spoken(n, "thing") + " to tidy up."));
     }
 
     static string Question(ClutterScout.Finding f)
     {
-        // CHANGED: long explanations stay in the info box. She only says short ones out loud.
-        string why = FirstSentence(f.why);
-        if (why.Length > 80) why = "";
-        return Capital(f.name) + ". " + (why.Length > 0 ? why + " " : "") + "Should it go on the clean-up list?";
+        // CHANGED: the Skeptic writes this question itself, because it saw the item. So every question is different.
+        if (f.ask.Length > 0) return Capital(f.ask);
+        return "What about the " + f.name.ToLower() + "? Should we tidy that up?";
     }
 
-    // "a bit to your left, on the floor: black cable."
-    string Where(ClutterScout.Finding f)
+    // CHANGED: new. Says one of these, never the same one twice in a row.
+    string Pick(params string[] ways) { return ways[picks++ % ways.Length]; }
+    int picks;
+
+    // CHANGED: new. People say "three things", not "3 thing(s)".
+    static string SpokenNumber(int n)
+    {
+        string[] words = { "none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve" };
+        return n >= 0 && n < words.Length ? words[n] : n.ToString();
+    }
+    static string Spoken(int n, string thing) { return SpokenNumber(n) + " " + thing + (n == 1 ? "" : "s"); }
+
+    // "look a bit to your left, on the floor: black cable." This one is only for Claude to read.
+    string Where(ClutterScout.Finding f) { return "look " + Place(f) + ": " + f.name + "."; }
+
+    // "a bit to your left, down on the floor"
+    string Place(ClutterScout.Finding f)
     {
         Transform eyes = Camera.main.transform;
         Vector3 to = f.spot - eyes.position; to.y = 0f;
@@ -267,8 +283,8 @@ public partial class Advisor : MonoBehaviour
                    : size < 50f ? "a bit to your " + side
                    : size < 130f ? "on your " + side
                    : "behind you";
-        if (f.spot.y < 0.25f) way += ", on the floor";
-        return "look " + way + ": " + f.name + ".";
+        if (f.spot.y < 0.25f) way += ", down on the floor";
+        return way;
     }
 
     ClutterScout.Finding Nearest(List<ClutterScout.Finding> list)
@@ -288,15 +304,6 @@ public partial class Advisor : MonoBehaviour
     static string Count(int n, string thing) { return n + " " + thing + (n == 1 ? "" : "s"); }
 
     static string Capital(string s) { return string.IsNullOrEmpty(s) ? "This" : char.ToUpper(s[0]) + s.Substring(1); }
-
-    static string FirstSentence(string s)
-    {
-        if (string.IsNullOrEmpty(s)) return "";
-        s = Capital(s.Trim());
-        int end = s.IndexOf(". ", StringComparison.Ordinal);
-        if (end > 0) s = s.Substring(0, end);
-        return s.TrimEnd('.') + ".";
-    }
 
     // ---------------- the voice ----------------
 

@@ -327,7 +327,13 @@ public partial class ClutterScout
                 itemInput + ",\"keep\":{\"type\":\"boolean\",\"description\":\"true = real clutter, false = throw it out\"}," +
                 "\"real_name\":{\"type\":\"string\",\"description\":\"What it really is, 2 to 4 words. Same name if the Scout was right\"}," +
                 "\"what_i_see\":{\"type\":\"string\",\"description\":\"What is really there, one sentence under 12 words\"}," +
-                "\"reason\":{\"type\":\"string\",\"description\":\"Why it stays or goes, one short sentence\"}")
+                "\"reason\":{\"type\":\"string\",\"description\":\"Why it stays or goes, one short sentence\"}," +
+                // CHANGED: new. Her words come from someone who saw the item, so they don't sound like a form.
+                "\"aloud\":{\"type\":\"string\",\"description\":\"What the friendly Advisor says out loud to the person about this item. Under 16 words, " +
+                "the way someone really talks to a friend standing next to them. If you keep it: mention what it is and ask if they want to deal with it, " +
+                "so that yes means clean it up and no means leave it. Like 'Those cables are all over the desk. Want to sort them out?' or " +
+                "'There's a crumpled bag up here. Trash?' If you throw it out: say what the mix-up was, like " +
+                "'That dark cloth? Just a rough edge of the desk.' Word every item differently. No item numbers, sizes, or words like clutter, item or scan.\"}")
         };
 
         brain.name = "Skeptic";
@@ -421,7 +427,7 @@ public partial class ClutterScout
                 bool pointed = false;
                 if (!keep && !f.approved && findings.Contains(f) && crew != null) { Paint(f.marker, Color.red); yield return crew.SkepticPoints(f); pointed = true; }
                 bool same = string.Equals(name.Trim(), f.name.Trim(), StringComparison.OrdinalIgnoreCase);
-                Judge(f, keep, same, name, Json.Str(call.input, "what_i_see"), Json.Str(call.input, "reason"), pointed);
+                Judge(f, keep, same, name, Json.Str(call.input, "what_i_see"), Json.Str(call.input, "reason"), pointed, Json.Str(call.input, "aloud"));
                 if (keep && crew != null) { crew.SkepticNods(); yield return new WaitForSeconds(0.25f); }
                 result.text = "Saved. Items left: " + left.Count + ".";
                 if (left.Count == 0) result.finished = true;
@@ -500,9 +506,9 @@ public partial class ClutterScout
         }
         var names = new List<string>();
         foreach (Finding f in fresh) if (findings.Contains(f)) names.Add(f.name);
-        MissionResult = names.Count > 0 ? "The Scout found " + string.Join(", and ", names) + "."
-                      : fresh.Count > 0 ? "The Scout found something, but the Skeptic threw it out. " + FirstMistake
-                      : scoutBrain.Finished ? "The Scout looked, but didn't find anything new." : "Sorry, the Scout ran into a problem.";
+        MissionResult = names.Count > 0 ? "Okay, the Scout found something new: " + string.Join(", and ", names).ToLower() + "."
+                      : fresh.Count > 0 ? "So the Scout spotted something, but the Skeptic's not buying it. " + FirstMistake
+                      : scoutBrain.Finished ? "The Scout had a look, but there's nothing new." : "Sorry, the Scout ran into a problem.";
         EndMission(dollars);
     }
 
@@ -525,9 +531,9 @@ public partial class ClutterScout
             if (f.skepticNote.Length == 0) { f.skepticNote = "Skeptic couldn't check this one"; if (!f.approved) Paint(f.marker, Blue); }
             int colon = f.skepticNote.IndexOf(": ", StringComparison.Ordinal);
             string reason = colon > 0 ? f.skepticNote.Substring(colon + 2).Trim() : "";
-            words.Append(f.skepticNote.StartsWith("Skeptic agrees") ? "The Skeptic says the " + f.name.ToLower() + " is real. "
-                       : f.skepticNote.StartsWith("Skeptic threw") ? "The Skeptic threw out the " + f.name.ToLower() + ". "
-                       : colon > 0 ? "The Skeptic doubts the " + f.name.ToLower() + ". "
+            words.Append(f.skepticNote.StartsWith("Skeptic agrees") ? "The Skeptic checked again, and the " + f.name.ToLower() + " should stay on the list. "
+                       : f.skepticNote.StartsWith("Skeptic threw") ? "You were right to ask. The " + f.name.ToLower() + " was a false alarm. "
+                       : colon > 0 ? "The Skeptic isn't so sure about the " + f.name.ToLower() + ". "
                        : "The Skeptic couldn't check the " + f.name.ToLower() + ". ");
             if (items.Count == 1 && reason.Length > 0 && reason.Length < 90) words.Append(reason);
         }

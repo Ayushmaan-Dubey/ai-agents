@@ -66,6 +66,7 @@ public partial class ClutterScout : MonoBehaviour
         public Vector3 scoutEye;        // where the Scout stood
         public float size;              // rough size in metres
         public string skepticNote = ""; // what the Skeptic said
+        public string ask = "";         // CHANGED: new. How the Advisor asks you about it out loud
         // CHANGED: which pictures it was seen in
         public readonly HashSet<Shot> seenIn = new HashSet<Shot>();
     }
@@ -473,7 +474,7 @@ public partial class ClutterScout : MonoBehaviour
     }
 
     // CHANGED: moved into its own function, so the tool-calling Skeptic can use it too.
-    void Judge(Finding f, bool keep, bool sameThing, string realName, string whatItIs, string reason, bool alreadyPointed)
+    void Judge(Finding f, bool keep, bool sameThing, string realName, string whatItIs, string reason, bool alreadyPointed, string aloud = "") // CHANGED: aloud = how the Advisor says it
     {
         if (!findings.Contains(f)) return; // you already removed it yourself
         if (keep)
@@ -481,6 +482,7 @@ public partial class ClutterScout : MonoBehaviour
             // A real mess with the wrong name keeps its spot and gets the right name.
             if (!sameThing && !string.IsNullOrEmpty(realName)) { f.name = realName; f.why = whatItIs; }
             f.skepticNote = "Skeptic agrees: " + reason;
+            f.ask = aloud.Trim();
             if (!f.approved) Paint(f.marker, Blue);
         }
         else if (f.approved)
@@ -493,7 +495,7 @@ public partial class ClutterScout : MonoBehaviour
             thrownOut++;
             f.skepticNote = "Skeptic threw it out: " + reason;
             if (FirstMistake.Length == 0 && !string.IsNullOrEmpty(realName))
-                FirstMistake = "What looked like " + f.name.ToLower() + " is really " + realName.ToLower() + ".";
+                FirstMistake = aloud.Trim().Length > 0 ? aloud.Trim() : "The " + f.name.ToLower() + " was a false alarm."; // CHANGED: sounds more natural
             thrownOutList.Add(f.name + ": " + reason);
             Debug.Log("Skeptic threw out '" + f.name + "'. It sees: " + whatItIs + " Reason: " + reason);
             StartCoroutine(ThrowOut(f, alreadyPointed));
